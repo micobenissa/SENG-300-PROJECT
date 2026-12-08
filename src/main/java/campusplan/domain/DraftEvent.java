@@ -135,6 +135,20 @@ public record DraftEvent(String id, String title, List<String> inviteeIds,
                 start == null ? null : start.plusMinutes(durationMinutes));
     }
 
+    /**
+     * The same scheduled event moved to another room or time (CR-02). A new date or start time resets every
+     * response to PENDING, because nobody has agreed to the new time yet. A room-only move keeps them.
+     */
+    public DraftEvent movedTo(String room, LocalDate date, LocalTime start) {
+        if (!isScheduled()) {
+            throw new IllegalArgumentException("Only a scheduled event can be moved; this event is " + status + ".");
+        }
+        boolean sameTime = scheduledDate.equals(date) && startTime.equals(start);
+        return new DraftEvent(id, title, inviteeIds, startDate, endDate, durationMinutes, requiredFeatures,
+                minimumAttendance, EventStatus.SCHEDULED, sameTime ? responses : pendingResponses(inviteeIds),
+                room, date, start, start == null ? null : start.plusMinutes(durationMinutes));
+    }
+
     /** The same event with its room and time released and its responses kept. */
     public DraftEvent cancelled() {
         return new DraftEvent(id, title, inviteeIds, startDate, endDate, durationMinutes, requiredFeatures,
