@@ -1,0 +1,76 @@
+CampusPlan release record
+=========================
+
+P1 release
+----------
+Repository URL:  https://github.com/micobenissa/SENG-300-PROJECT
+Tag:             p1
+Commit hash:     1ced4091d9c6e4fbd5b65c2303370697d69fc81a (commit the p1 tag points to)
+Tested commit:   b161358302bf3a1630749cf1bd0faf09da387c4b (source the reports were generated from)
+Java version:    Eclipse Temurin OpenJDK 21.0.12.1+1, 64-bit
+Test date:       2026-10-26 (America/Toronto)
+
+Branch:          main
+Maven:           Wrapper 3.3.4, Maven 3.9.11
+Test machine:    Windows 11 Home 10.0.26200
+Build command:   .\mvnw.cmd clean verify
+Result:          88 tests passed, 0 failures, 0 errors, 0 skipped
+
+Delivered in P1:
+  Student create/edit/view/search, room filtering, availability entry and
+  merging, draft create/edit/view, and JSON save/reload. Invalid input leaves
+  the existing records unchanged. Missing storage starts empty; corrupt files
+  and failed saves show an error and keep the previous file.
+
+  Sample files: 12 students, 6 rooms and 3 drafts. The main seed has 7 dates
+  of availability and a valid planning scenario. sample-data/no-result.json
+  has no availability, giving a no-result scenario.
+
+Repository status:
+  Code commits 40d35ac (JSON integer validation), e97cd6e (past dates) and
+  ff2d5d6 (CLI improvements). Commit b161358 adds the updated attribution and
+  documentation; we reran .\mvnw.cmd clean verify on it and regenerated the
+  included reports. The p1 tag stays at 1ced409; the P1 archive also included
+  the later documentation and reports, and its ZIP comment records the exact
+  archive commit. The submission leaves out target/, .git/, IDE caches,
+  credentials and private individual submissions. The P1 demo is a separate
+  p1_demo.mp4 of at most four minutes.
+
+
+P2 release
+----------
+Fill this in after tagging p2. The test report and generated reports must come
+from the tagged build.
+
+Repository URL:  https://github.com/micobenissa/SENG-300-PROJECT
+Tag:             p2 (to add)
+Commit hash:     (to add)
+Java version:    Eclipse Temurin OpenJDK 21.0.12.1+1, 64-bit (to confirm on the tagged run)
+Test date:       (to add)
+
+Branch:          main
+Maven:           Wrapper 3.3.4, Maven 3.9.11
+Test machine:    Windows 11 (10.0, amd64), locale en_CA, UTF-8 (to confirm on the tagged run)
+Build command:   .\mvnw.cmd clean verify
+Result:          (to add: tests passed, failures, errors, skipped; expected 214 tests)
+NFR-03 timings:  (to add: the ten run times printed by SuggestionPerformanceTest)
+
+Integration run (not the release): 2026-11-29 on main at
+  27f30fd2659de2d49356bb22d690524fe3347675, before tagging. 194 tests passed,
+  0 failures, 0 errors, 0 skipped; NFR-03 slowest run 303 ms. RoomTest still
+  had its single P1 case because #25 had not merged. Replace the fields above
+  with the tagged run.
+
+Delivered in P2:
+  Suggestions with ranking and explanations (FR-04), booking and cancellation
+  (FR-05), attendance responses (FR-06), event listing and roster export
+  (FR-07) and undo/redo (FR-08), all through the CLI. A P2 save is kept at
+  sample-data/p2-sample.json for P3 migration tests. See docs/changelog.md for
+  details and docs/pattern_catalogue.md for the two patterns.
+
+Response to P1 feedback:
+  The release record and traceability matrix now use the file names and
+  formats in the brief (docs/release.txt and docs/traceability.csv).
+  AvailabilityTest and RoomTest now have separate tests for bad ranges, the
+  30-minute mark, opening-hours and capacity boundaries, and overlapping,
+  adjacent and separate intervals and room bookings.
