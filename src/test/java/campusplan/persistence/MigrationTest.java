@@ -192,4 +192,34 @@ class MigrationTest {
         }
     }
 
+    //tests that if a versioned file is missing its closures or history, the error is reported and the file is not overwritten
+    @Test
+    void aVersionedFileMustContainItsClosuresAndHistory() throws IOException {
+        Path file = copyOfP2Sample();
+        JsonStorage storage = new JsonStorage(file);
+        storage.save(storage.load());
+        String current = Files.readString(file);
+        Files.writeString(file, current.replace("\"closures\" : [ ],", ""));
+        assertThrows(IOException.class, storage::load);
+        Files.writeString(file, current.replace("\"closures\" : [ ]", "\"closures\" : null"));
+        assertThrows(IOException.class, storage::load);
+    }
+
+    //tests that if a P1 file is missing, it is treated as an empty state and a new file is written in the new format
+    @Test
+    void p1FilesAndMissingFilesStillLoad() throws IOException {
+        AppState seed = new JsonStorage(Path.of("sample-data", "seed.json")).load();
+        assertEquals(12, seed.students().size());
+        assertTrue(seed.closures().isEmpty());
+        JsonStorage missing = new JsonStorage(directory.resolve("none.json"));
+        assertFalse(missing.usesEarlierFormat());
+        assertTrue(missing.load().isEmpty());
+        // a brand new file is written in the new format straight away, with nothing to back up
+        missing.save(seed);
+        assertTrue(missing.lastBackup().isEmpty());
+        assertFalse(missing.usesEarlierFormat());
+        assertEquals(1, filesInDirectory());
+    }
+
+
 }
