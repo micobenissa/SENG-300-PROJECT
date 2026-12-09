@@ -1,6 +1,7 @@
 package campusplan.persistence;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalTime;
@@ -8,6 +9,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,6 +64,32 @@ class MigrationTest {
         // loading migrates in memory only
         assertArrayEquals(original, Files.readAllBytes(file));
         assertEquals(1, filesInDirectory());
+    }
+
+    @Test
+    void theFirstSaveBacksUpTheOriginalAndWritesTheNewFormatOnce() throws IOException {
+        Path file = copyOfP2Sample();
+        byte[] original = Files.readAllBytes(file);
+        JsonStorage storage = new JsonStorage(file);
+        AppState state = storage.load();
+
+        storage.save(state);
+
+        Path backup = directory.resolve("campusplan.json" + JsonStorage.BACKUP_SUFFIX);
+        assertEquals(backup, storage.lastBackup().orElseThrow());
+        assertArrayEquals(original, Files.readAllBytes(backup));
+        String saved = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(saved.contains("\"version\" : 3"));
+        assertTrue(saved.contains("\"closures\" : [ ]"));
+        assertTrue(saved.contains("\"reschedulingHistory\" : [ ]"));
+        assertFalse(storage.usesEarlierFormat());
+        assertEquals(state, new JsonStorage(file).load());
+
+        // the file is in the new format now, so later saves make no more backups
+        storage.save(state);
+        assertTrue(storage.lastBackup().isEmpty());
+        assertEquals(2, filesInDirectory());
+        assertArrayEquals(original, Files.readAllBytes(backup));
     }
 
 }
