@@ -49,6 +49,25 @@ public final class SuggestionEngine {
     }
 
     /**
+     * Looks for other rooms and times for an event that is already scheduled (CR-02),
+     * for example when its room gets closed.
+     *
+     * @param state the current app state
+     * @param event the scheduled event to find a new plan for
+     * @return other rooms and times, ranked the same way as normal suggestions
+     * @throws IllegalArgumentException if the event isn't scheduled yet
+     */
+    public SuggestionResult suggestReplacements(AppState state, DraftEvent event) {
+        // only a scheduled event has a current room and time to move away from
+        if (!event.isScheduled()) {
+            throw new IllegalArgumentException("Only a scheduled event can be replanned.");
+        }
+        // skip the candidate that matches the current room, date and start time
+        return suggest(state, event, candidate -> candidate.room().id().equals(event.roomId())
+                && candidate.date().equals(event.scheduledDate()) && candidate.start().equals(event.startTime()));
+    }
+
+    /**
      * The search. Both suggest and suggestReplacements use this so the rules,
      * counting and ranking are only written once.
      *
