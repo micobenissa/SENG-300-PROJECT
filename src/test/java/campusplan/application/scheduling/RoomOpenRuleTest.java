@@ -76,4 +76,38 @@ class RoomOpenRuleTest {
         assertTrue(closed.suggestions().stream().noneMatch(s -> s.candidate().room().id().equals("R1")
                 && s.candidate().start().equals(NINE)));
     }
+
+    /**
+     * The rejection message should say which room is closed and for what time,
+     * and a room that isn't closed should have no rejection.
+     */
+    @Test
+    void theRejectionNamesTheRoomAndTheClosedTime() {
+        DraftEvent draft = draft("e1", ids(1, 4), 60, 2);
+        AppState state = state(List.of(draft), List.of(closure("c1", "R1", "09:30", "11:00")));
+
+        // R1 at 9:00-10:00 overlaps the 09:30-11:00 closure
+        String reason = engine.rejection(state, draft, new Candidate(room("R1", 4), DAY, NINE, LocalTime.of(10, 0)))
+                .orElseThrow();
+        assertEquals("Room R1 is closed 09:30-11:00", reason);
+
+        // R2 has no closure so the same time is fine there
+        assertTrue(engine.rejection(state, draft, new Candidate(room("R2", 6), DAY, NINE, LocalTime.of(10, 0))).isEmpty());
+    }
+
+    /**
+     * Two closures that overlap should block their whole combined time,
+     * so if every room is closed the whole time nothing is suggested.
+     */
+    @Test
+    void overlappingClosuresBlockTheirWholeUnion() {
+        DraftEvent draft = draft("e1", ids(1, 4), 60, 2);
+        AppState state = state(List.of(draft), List.of(closure("c1", "R1", "09:00", "10:30"),
+                closure("c2", "R1", "10:00", "12:00"), closure("c3", "R2", "09:00", "12:00")));
+        SuggestionResult result = engine.suggest(state, draft);
+
+        // students are only free 09:00-12:00 and both rooms are closed for all of it
+        assertTrue(result.isEmpty());
+        assertTrue(result.noResultReport().contains("rejected for room constraints"));
+    }
 }
