@@ -110,4 +110,64 @@ class RoomOpenRuleTest {
         assertTrue(result.isEmpty());
         assertTrue(result.noResultReport().contains("rejected for room constraints"));
     }
+
+    /**
+     * suggestReplacements should never offer the event's current plan back, should
+     * still respect other events bookings and acceptances, but should ignore the
+     * event's own booking and its own accepted replies.
+     */
+    @Test
+    void replacementsLeaveOutTheCurrentPlanAndIgnoreOnlyTheEventsOwnBookingAndAcceptances() {
+        // e1 is in R1 at 9:00 and s1 accepted it. e2 is in R2 at 9:00 and s2 accepted it.
+        DraftEvent event = draft("e1", ids(1, 4), 60, 2).scheduledAt("R1", DAY, NINE)
+                .withResponse("s1", AttendanceResponse.ACCEPTED);
+        DraftEvent other = draft("e2", ids(1, 4), 60, 2).scheduledAt("R2", DAY, NINE)
+                .withResponse("s2", AttendanceResponse.ACCEPTED);
+        AppState state = state(List.of(event, other), List.of());
+        SuggestionResult result = engine.suggestReplacements(state, event);
+
+        // the current room and time is never offered back
+        assertTrue(result.suggestions().stream().noneMatch(s -> s.candidate().room().id().equals("R1")
+                && s.candidate().start().equals(NINE)));
+        // R2 at 09:00 belongs to the other event, so that conflict still applies
+        assertTrue(result.suggestions().stream().noneMatch(s -> s.candidate().room().id().equals("R2")
+                && s.candidate().start().equals(NINE)));
+
+        // R1 at 09:30 overlaps only this event's own booking, so it is allowed
+        LocalTime halfPast = LocalTime.of(9, 30);
+        assertTrue(engine.rejection(state, event, new Candidate(room("R1", 4), DAY, halfPast, halfPast.plusHours(1)))
+                .isEmpty());
+
+        // s1 accepted this event, which does not count against them; s2 accepted the other one, which does
+        var attendance = new PlanningContext(state, event).attendance(DAY, halfPast, halfPast.plusHours(1));
+        assertTrue(attendance.eligible().stream().anyMatch(student -> student.id().equals("s1")));
+        assertTrue(attendance.ineligible().stream().anyMatch(entry -> entry.student().id().equals("s2")));
+
+        // one start is left out of the count compared with a plain search
+        assertEquals(engine.suggest(state, event).candidatesConsidered() - 1, result.candidatesConsidered());
+    }
+
+    /**
+     * Replacements still follow closures. If every room is closed all day there is
+     * nothing to offer, and every candidate is a room rejection.
+     */
+    @Test
+    void replacementsRespectClosuresAndCanComeBackEmpty() {
+        DraftEvent event = draft("e1", ids(1, 4), 60, 2).scheduledAt("R1", DAY, NINE);
+        AppState state = state(List.of(event), List.of(closure("c1", "R1", "08:00", "22:00"),
+                closure("c2", "R2", "08:00", "22:00")));
+        SuggestionResult result = engine.suggestReplacements(state, event);
+        assertTrue(result.isEmpty());
+        assertEquals(0, result.attendanceRejections());
+        assertEquals(result.candidatesConsidered(), result.roomRejections());
+    }
+
+    /**
+     * A draft has no current plan, so asking for replacements should throw.
+     */
+    @Test
+    void onlyAScheduledEventCanBeReplanned() {
+        DraftEvent draft = draft("e1", ids(1, 4), 60, 2);
+        assertThrows(IllegalArgumentException.class, () -> engine.suggestReplacements(state(List.of(draft), List.of()), draft));
+    }
 }
