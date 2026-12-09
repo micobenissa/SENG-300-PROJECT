@@ -39,8 +39,11 @@ public final class RoomOpenRule implements CandidateRule {
      * @param context the current state and the event being planned
      * @return the reason it's rejected or empty if the room is open
      */
-    @Override
+    @Override // names the first closure that overlaps so the organizer can see why the room is out
     public Optional<String> check(Candidate candidate, PlanningContext context) {
-        return Optional.empty(); // placeholder, the real check gets added in the next commit
+        return context.state().closures().stream()
+                .filter(closure -> closure.overlaps(candidate.room().id(), candidate.date(), candidate.start(), candidate.end()))
+                .findFirst()
+                .map(closure -> candidate.room().name() + " is closed " + closure.start() + "-" + closure.end());
     }
 }
