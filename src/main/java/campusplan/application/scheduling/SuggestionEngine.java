@@ -32,7 +32,7 @@ public final class SuggestionEngine {
     // builds engine based on standard set of rules (room rules come before attendance rules)
     public static SuggestionEngine standard() {
         return new SuggestionEngine(List.of(new RoomCapacityRule(), new RoomFeaturesRule(),
-                new RoomFreeRule(), new MinimumAttendanceRule()));
+                new RoomFreeRule(), new RoomOpenRule(), new MinimumAttendanceRule()));
     }
 
     // looks for best rooms and times for an event
