@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 // comes up with possible times and rooms for an event, throws out the ones that don't work, ranks what's left (FR-04).
 public final class SuggestionEngine {
@@ -35,8 +36,29 @@ public final class SuggestionEngine {
                 new RoomFreeRule(), new RoomOpenRule(), new MinimumAttendanceRule()));
     }
 
-    // looks for best rooms and times for an event
+    /**
+     * Looks for the best rooms and times for an event.
+     * A normal search doesn't skip anything, so it passes a test that is always false.
+     *
+     * @param state the current app state
+     * @param event the event being planned
+     * @return the top suggestions and the rejection counts
+     */
     public SuggestionResult suggest(AppState state, DraftEvent event) {
+        return suggest(state, event, candidate -> false);
+    }
+
+    /**
+     * The search. Both suggest and suggestReplacements use this so the rules,
+     * counting and ranking are only written once.
+     *
+     * @param state the current app state
+     * @param event the event being planned
+     * @param skipped returns true for a candidate that should be left out completely
+     * (used to leave out the plan an event already has)
+     * @return the top suggestions and the rejection counts
+     */
+    private SuggestionResult suggest(AppState state, DraftEvent event, Predicate<Candidate> skipped) {
         PlanningContext context = new PlanningContext(state, event);
 
         // start all rules at 0 so we list all the rules (including the ones that don't reject anything)
@@ -55,6 +77,11 @@ public final class SuggestionEngine {
                 // stop offering start times once event begins to run past the closing time
                 for (LocalTime start = OPENS; !start.plusMinutes(event.durationMinutes()).isAfter(CLOSES); start = start.plusMinutes(30)) {
                     Candidate candidate = new Candidate(candidateRoom, date, start, start.plusMinutes(event.durationMinutes()));
+                    // leave out the candidate completely,
+                    // because the plan the event already has isn't a real alternative
+                    if (skipped.test(candidate)) {
+                        continue;
+                    }
                     considered++;
 
                     // find first rule (if any) that rejects the candidate
