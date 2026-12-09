@@ -66,6 +66,7 @@ class MigrationTest {
         assertEquals(1, filesInDirectory());
     }
 
+    // the first save backs up the original and writes the new format once, later saves make no more backups
     @Test
     void theFirstSaveBacksUpTheOriginalAndWritesTheNewFormatOnce() throws IOException {
         Path file = copyOfP2Sample();
@@ -90,6 +91,20 @@ class MigrationTest {
         assertTrue(storage.lastBackup().isEmpty());
         assertEquals(2, filesInDirectory());
         assertArrayEquals(original, Files.readAllBytes(backup));
+    }
+
+    // if a backup already exists, it is never overwritten, and the new backup gets a suffix
+     @Test
+    void anExistingBackupIsNeverOverwritten() throws IOException {
+        Path file = copyOfP2Sample();
+        Path older = directory.resolve("campusplan.json" + JsonStorage.BACKUP_SUFFIX);
+        Files.writeString(older, "an older backup");
+        JsonStorage storage = new JsonStorage(file);
+        storage.save(storage.load());
+        assertEquals("an older backup", Files.readString(older));
+        assertEquals(directory.resolve("campusplan.json" + JsonStorage.BACKUP_SUFFIX + "-2"),
+                storage.lastBackup().orElseThrow());
+        assertArrayEquals(Files.readAllBytes(P2_SAMPLE), Files.readAllBytes(storage.lastBackup().orElseThrow()));
     }
 
 }
