@@ -10,6 +10,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,6 +19,7 @@ import campusplan.domain.AppState;
 import campusplan.domain.AttendanceResponse;
 import campusplan.domain.DraftEvent;
 import campusplan.domain.EventStatus;
+
 
 /** The versioned save format, migration of unchanged P2 files and the backup before the first save (CR-01). */
 class MigrationTest {
@@ -106,5 +108,26 @@ class MigrationTest {
                 storage.lastBackup().orElseThrow());
         assertArrayEquals(Files.readAllBytes(P2_SAMPLE), Files.readAllBytes(storage.lastBackup().orElseThrow()));
     }
+
+    //tests that if a backup fails, the save is stopped and the original file is left in place
+     @Test
+    void aFailedBackupStopsTheSaveAndLeavesTheOriginalInPlace() throws IOException {
+        Path file = copyOfP2Sample();
+        byte[] original = Files.readAllBytes(file);
+        JsonStorage failing = new JsonStorage(file) {
+            @Override protected void copyBackup(Path source, Path backup) throws IOException {
+                throw new IOException("Simulated full disk");
+            }
+        };
+        AppState state = failing.load();
+        IOException error = assertThrows(IOException.class, () -> failing.save(state));
+        assertTrue(error.getMessage().contains("backup"));
+        assertTrue(error.getMessage().contains("Previous data was kept"));
+        assertArrayEquals(original, Files.readAllBytes(file));
+        assertTrue(failing.lastBackup().isEmpty());
+        assertEquals(1, filesInDirectory()); // no backup and no leftover temporary file
+        assertTrue(failing.usesEarlierFormat());
+    }
+
 
 }
