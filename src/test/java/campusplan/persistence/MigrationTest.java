@@ -10,6 +10,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
@@ -142,6 +143,26 @@ class MigrationTest {
         assertThrows(IOException.class, () -> failing.save(failing.load()));
         assertArrayEquals(original, Files.readAllBytes(file));
         assertEquals(failing.load(), new JsonStorage(P2_SAMPLE).load());
+    }
+
+    //tests that if a P2 file is broken, the error is reported and the file is not overwritten
+    @Test
+    void aP2FileThatCannotBeMigratedReportsAnErrorAndIsNotOverwritten() throws IOException {
+        Path file = directory.resolve("campusplan.json");
+        String valid = Files.readString(P2_SAMPLE, StandardCharsets.UTF_8);
+        for (String broken : List.of(valid.replace("\"roomId\" : \"R1\"", "\"roomId\" : \"R99\""),
+                valid.replace("\"S1\" : \"ACCEPTED\"", "\"S1\" : \"MAYBE\""),
+                valid.substring(0, valid.length() / 2))) {
+            assertNotEquals(valid, broken);
+            Files.writeString(file, broken);
+            JsonStorage storage = new JsonStorage(file);
+            IOException error = assertThrows(IOException.class, storage::load);
+            assertTrue(error.getMessage().contains("The file was not changed"));
+            // a save cannot replace a file it could not read
+            assertThrows(IOException.class, () -> storage.save(AppState.empty()));
+            assertEquals(broken, Files.readString(file));
+            assertEquals(1, filesInDirectory());
+        }
     }
 
 }
