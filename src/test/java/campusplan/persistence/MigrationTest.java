@@ -221,5 +221,27 @@ class MigrationTest {
         assertEquals(1, filesInDirectory());
     }
 
+    // the P3 sample is already in the new format, with closures, history and a flagged event
+     @Test
+    void theP3SampleIsAlreadyInTheNewFormatWithClosuresHistoryAndAFlaggedEvent() throws IOException {
+        JsonStorage storage = new JsonStorage(Path.of("sample-data", "p3-sample.json"));
+        assertFalse(storage.usesEarlierFormat());
+        AppState p3 = storage.load();
+        AppState p2 = new JsonStorage(P2_SAMPLE).load();
+        // it was made from the P2 sample, so the people, rooms and event IDs are the same
+        assertEquals(p2.students(), p3.students());
+        assertEquals(p2.rooms(), p3.rooms());
+        assertEquals(List.of("E1", "E2", "E3"), p3.events().stream().map(DraftEvent::id).toList());
+        assertEquals(4, p3.closures().size());
+        assertEquals(1, p3.reschedulingHistory().size());
+        DraftEvent moved = p3.events().getFirst();
+        assertEquals("R2", moved.roomId());
+        assertEquals("R1", p3.historyOf("E1").getFirst().oldRoomId());
+        // the move was room-only, so the P2 responses are still there
+        assertEquals(p2.events().getFirst().responses(), moved.responses());
+        // two overlapping closures of its new room both touch it
+        assertTrue(p3.needsReplan(moved));
+        assertEquals(2, p3.closuresAffecting(moved).size());
+    }
 
 }
