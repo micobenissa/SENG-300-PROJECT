@@ -13,11 +13,14 @@ import campusplan.domain.DraftEvent;
 import campusplan.domain.Eligibility;
 import campusplan.domain.EventStatus;
 import campusplan.domain.Feature;
+import campusplan.domain.RescheduleRecord;
 import campusplan.domain.Room;
+import campusplan.domain.RoomClosure;
 import campusplan.domain.Student;
 import campusplan.persistence.Storage;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -72,6 +75,11 @@ public final class CampusPlanService {
     public DraftEvent event(String id) {
         return state.events().stream().filter(event -> event.id().equals(id)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown event ID: " + id));
+    }
+
+    public Room room(String id) {
+        return state.rooms().stream().filter(room -> room.id().equals(id)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown room ID: " + id));
     }
 
     // ---------------------------------------------------------------- students and rooms (P1)
@@ -199,20 +207,9 @@ public final class CampusPlanService {
     public DraftEvent confirmSuggestion(String eventId, String roomId, LocalDate date, LocalTime start) {
         DraftEvent event = event(eventId);
         requireDraft(event);
-        Room room = state.rooms().stream().filter(candidate -> candidate.id().equals(roomId)).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Unknown room ID: " + roomId));
-        if (date == null || start == null) {
-            throw new IllegalArgumentException("Suggestion date and start time are required.");
-        }
-        LocalTime end = start.plusMinutes(event.durationMinutes());
-        boolean inWindow = !date.isBefore(event.startDate()) && !date.isAfter(event.endDate());
-        boolean inHours = !start.isBefore(LocalTime.of(8, 0)) && !end.isAfter(LocalTime.of(22, 0))
-                && end.isAfter(start) && start.getMinute() % 30 == 0;
-        if (!inWindow || !inHours) {
-            throw new IllegalArgumentException(
-                    "Suggestion is not valid: it must be inside the date window and 08:00-22:00.");
-        }
-        Optional<String> rejection = engine.rejection(state, event, new Candidate(room, date, start, end));
+        Candidate candidate = candidateFor(event, roomId, date, start);
+        Room room = candidate.room();
+        Optional<String> rejection = engine.rejection(state, event, candidate);
         if (rejection.isPresent()) {
             throw new IllegalArgumentException("Suggestion is no longer valid: " + rejection.get() + ".");
         }
@@ -261,6 +258,11 @@ public final class CampusPlanService {
         if (event.responses().get(studentId) == response) {
             return event; // nothing changes, so nothing enters the undo history
         }
+        if (response == AttendanceResponse.ACCEPTED && state.needsReplan(event)) {
+            // A closed room blocks new acceptances. Existing responses stay as they are (CR-01).
+            throw new IllegalArgumentException(student(studentId).name() + " cannot accept: "
+                    + room(event.roomId()).name() + " is closed for part of this event. Reschedule or cancel it first.");
+        }
         if (response == AttendanceResponse.ACCEPTED) {
             Optional<String> reason = Eligibility.ineligibleReason(state, studentId, event.scheduledDate(),
                     event.startTime(), event.endTime(), event.id());
@@ -287,6 +289,116 @@ public final class CampusPlanService {
         return event.inviteeIds().stream().filter(id -> Eligibility.ineligibleReason(state, id,
                 event.scheduledDate(), event.startTime(), event.endTime(), event.id()).isEmpty())
                 .map(this::student).toList();
+    }
+
+    // ---------------------------------------------------------------- room closures (FR-09, CR-01)
+
+    /** Closures ordered by date, then start time, then room. */
+    public List<RoomClosure> closures() {
+        return state.closures().stream().sorted(Comparator.comparing(RoomClosure::date)
+                .thenComparing(RoomClosure::start).thenComparing(RoomClosure::end)
+                .thenComparing(RoomClosure::roomId).thenComparing(RoomClosure::id)).toList();
+    }
+
+    /**
+     * Records that a room cannot be used for a time. An exact duplicate is rejected. Closures that only
+     * overlap are allowed and act as one closed period. Existing reservations and responses are not
+     * touched: the affected events are flagged NEEDS_REPLAN until they are moved or cancelled.
+     */
+    public RoomClosure addClosure(String roomId, LocalDate date, LocalTime start, LocalTime end) {
+        Room room = room(roomId);
+        RoomClosure closure = new RoomClosure(UUID.randomUUID().toString(), room.id(), date, start, end);
+        if (state.closures().stream().anyMatch(closure::samePeriod)) {
+            throw new IllegalArgumentException(room.name() + " already has a closure on " + date + " "
+                    + start + "-" + end + ".");
+        }
+        List<RoomClosure> closures = new ArrayList<>(state.closures());
+        closures.add(closure);
+        commit("Close " + room.name() + " on " + date + " " + start + "-" + end, state.withClosures(closures));
+        return closure;
+    }
+
+    /** Removes one closure. An event stays flagged while any other closure still overlaps it. */
+    public RoomClosure removeClosure(String closureId) {
+        RoomClosure closure = state.closures().stream().filter(candidate -> candidate.id().equals(closureId))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown closure ID: " + closureId));
+        List<RoomClosure> closures = new ArrayList<>(state.closures());
+        closures.remove(closure);
+        commit("Reopen " + room(closure.roomId()).name() + " on " + closure.date() + " " + closure.start()
+                + "-" + closure.end(), state.withClosures(closures));
+        return closure;
+    }
+
+    /** True when a scheduled event's room is closed for part of its time. Worked out from current closures. */
+    public boolean needsReplan(String eventId) {
+        return state.needsReplan(event(eventId));
+    }
+
+    public List<RoomClosure> closuresAffecting(String eventId) {
+        return state.closuresAffecting(event(eventId));
+    }
+
+    /** Scheduled events that overlap a closure, in the same order as the event list. */
+    public List<DraftEvent> eventsNeedingReplan() {
+        return listEvents(EventStatus.SCHEDULED, null).stream().filter(state::needsReplan).toList();
+    }
+
+    // ---------------------------------------------------------------- replacement plans (FR-10, CR-02)
+
+    /**
+     * Other rooms and times for a scheduled event, using its original invitees, duration, features, minimum
+     * attendance and date window. The current room and time is left out. Only this event's own reservation
+     * and accepted commitments are ignored; every other conflict and every closure still applies.
+     */
+    public SuggestionResult replacementSuggestions(String eventId) {
+        DraftEvent event = event(eventId);
+        requireScheduled(event, "replanned");
+        return engine.suggestReplacements(state, event);
+    }
+
+    /** Shows what a move would do. Nothing changes, and an invalid proposal is rejected here too. */
+    public ReplacementPreview previewReplacement(String eventId, String roomId, LocalDate date, LocalTime start) {
+        DraftEvent event = event(eventId);
+        requireScheduled(event, "replanned");
+        Candidate candidate = candidateFor(event, roomId, date, start);
+        // the planner rejects the current room and time before any rule runs
+        ReplacementPreview preview = ReplacementPlanner.preview(state, event, candidate.room(), date, start);
+        Optional<String> rejection = engine.rejection(state, event, candidate);
+        if (rejection.isPresent()) {
+            throw new IllegalArgumentException("Replacement is not valid: " + rejection.get() + ".");
+        }
+        return preview;
+    }
+
+    /**
+     * Moves the event as previewed. The preview is worked out again first: if the proposal is no longer
+     * valid, or anything it showed has changed, the move is rejected and nothing changes. On success the
+     * reservation, the responses and the history entry change together as one undoable step.
+     */
+    public DraftEvent confirmReplacement(ReplacementPreview preview) {
+        if (preview == null) {
+            throw new IllegalArgumentException("A replacement preview is required.");
+        }
+        ReplacementPreview current = previewReplacement(preview.eventId(), preview.newRoom().id(),
+                preview.newDate(), preview.newStart());
+        if (!current.equals(preview)) {
+            throw new IllegalArgumentException("The preview is out of date because the plan, its responses or "
+                    + "its attendance changed. Preview the replacement again. Nothing was changed.");
+        }
+        DraftEvent event = event(preview.eventId());
+        DraftEvent moved = event.movedTo(preview.newRoom().id(), preview.newDate(), preview.newStart());
+        List<RescheduleRecord> history = new ArrayList<>(state.reschedulingHistory());
+        history.add(new RescheduleRecord(event.id(), event.roomId(), event.scheduledDate(), event.startTime(),
+                event.endTime(), event.responses(), moved.roomId(), moved.scheduledDate(), moved.startTime(),
+                moved.endTime()));
+        commit("Reschedule " + event.title() + " to " + preview.newRoom().name() + " on " + preview.newDate()
+                + " " + preview.newStart(), state.withEventsAndHistory(replace(event, moved), history));
+        return moved;
+    }
+
+    /** The earlier plans of an event with the responses recorded at each move, oldest first. Read-only. */
+    public List<RescheduleRecord> reschedulingHistory(String eventId) {
+        return state.historyOf(event(eventId).id());
     }
 
     // ---------------------------------------------------------------- listing and export (FR-07)
@@ -353,6 +465,11 @@ public final class CampusPlanService {
         storage.save(state);
     }
 
+    /** Where the last save kept the original of a P2 file, if it had to migrate one. */
+    public Optional<Path> lastBackup() {
+        return storage.lastBackup();
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private void commit(String description, AppState next) {
@@ -364,6 +481,30 @@ public final class CampusPlanService {
         List<DraftEvent> events = new ArrayList<>(state.events());
         events.set(events.indexOf(previous), replacement);
         return events;
+    }
+
+    // A proposed room and start time for an event, checked against its date window and opening hours.
+    private Candidate candidateFor(DraftEvent event, String roomId, LocalDate date, LocalTime start) {
+        Room room = room(roomId);
+        if (date == null || start == null) {
+            throw new IllegalArgumentException("Suggestion date and start time are required.");
+        }
+        LocalTime end = start.plusMinutes(event.durationMinutes());
+        boolean inWindow = !date.isBefore(event.startDate()) && !date.isAfter(event.endDate());
+        boolean inHours = !start.isBefore(LocalTime.of(8, 0)) && !end.isAfter(LocalTime.of(22, 0))
+                && end.isAfter(start) && start.getMinute() % 30 == 0;
+        if (!inWindow || !inHours) {
+            throw new IllegalArgumentException(
+                    "Suggestion is not valid: it must be inside the date window and 08:00-22:00.");
+        }
+        return new Candidate(room, date, start, end);
+    }
+
+    private void requireScheduled(DraftEvent event, String action) {
+        if (!event.isScheduled()) {
+            throw new IllegalArgumentException("Only a scheduled event can be " + action + "; this event is "
+                    + event.status() + ".");
+        }
     }
 
     private void requireDraft(DraftEvent event) {
