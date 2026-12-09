@@ -165,4 +165,31 @@ class MigrationTest {
         }
     }
 
+    //tests that if a P2 file is broken, the error message indicates it was from the earlier format
+     @Test
+    void aMigrationErrorSaysItCameFromTheEarlierFormat() throws IOException {
+        Path file = directory.resolve("campusplan.json");
+        Files.writeString(file, Files.readString(P2_SAMPLE).replace("\"roomId\" : \"R1\"", "\"roomId\" : \"R99\""));
+        IOException error = assertThrows(IOException.class, () -> new JsonStorage(file).load());
+        assertTrue(error.getMessage().contains("migration from the earlier format failed"));
+        assertTrue(error.getMessage().contains("unknown room"));
+    }
+
+    //tests that if a P2 file has an unknown version, the error is reported and the file is not overwritten
+    @Test
+    void unknownVersionsAreRejectedAndLeftAlone() throws IOException {
+        Path file = copyOfP2Sample();
+        JsonStorage storage = new JsonStorage(file);
+        storage.save(storage.load());
+        String current = Files.readString(file);
+        for (String version : List.of("4", "2", "0", "\"3\"", "3.0", "null")) {
+            String changed = current.replace("\"version\" : 3", "\"version\" : " + version);
+            assertNotEquals(current, changed);
+            Files.writeString(file, changed);
+            IOException error = assertThrows(IOException.class, storage::load);
+            assertTrue(error.getMessage().contains("version"), version);
+            assertEquals(changed, Files.readString(file));
+        }
+    }
+
 }
