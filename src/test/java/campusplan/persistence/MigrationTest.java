@@ -129,5 +129,19 @@ class MigrationTest {
         assertTrue(failing.usesEarlierFormat());
     }
 
+    //tests that if a replacement fails after the backup, the save is stopped and the original file is left in place
+    @Test
+    void aFailedReplacementAfterTheBackupStillKeepsTheOriginal() throws IOException {
+        Path file = copyOfP2Sample();
+        byte[] original = Files.readAllBytes(file);
+        JsonStorage failing = new JsonStorage(file) {
+            @Override protected void replaceFile(Path temporary) throws IOException {
+                throw new IOException("Simulated disk failure");
+            }
+        };
+        assertThrows(IOException.class, () -> failing.save(failing.load()));
+        assertArrayEquals(original, Files.readAllBytes(file));
+        assertEquals(failing.load(), new JsonStorage(P2_SAMPLE).load());
+    }
 
 }
