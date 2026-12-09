@@ -3,23 +3,65 @@ package campusplan.persistence;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalTime;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import campusplan.domain.AppState;
+import campusplan.domain.AttendanceResponse;
+import campusplan.domain.DraftEvent;
+import campusplan.domain.EventStatus;
 
 /** The versioned save format, migration of unchanged P2 files and the backup before the first save (CR-01). */
 class MigrationTest {
     private static final Path P2_SAMPLE = Path.of("sample-data", "p2-sample.json");
     @TempDir Path directory;
 
+    // copy the P2 sample to the temporary directory and return the path to the copy
     private Path copyOfP2Sample() throws IOException {
         Path file = directory.resolve("campusplan.json");
         Files.copy(P2_SAMPLE, file);
         return file;
     }
 
+    // count the number of files in the temporary directory
     private long filesInDirectory() throws IOException {
         try (var files = Files.list(directory)) {
             return files.count();
         }
     }
+
+    // the P2 sample loads without edits, keeping IDs and responses, with no closures or history
+    @Test
+    void theP2SampleLoadsWithoutEditsKeepingIdsAndResponsesWithNoClosuresOrHistory() throws IOException {
+        Path file = copyOfP2Sample();
+        byte[] original = Files.readAllBytes(file);
+        JsonStorage storage = new JsonStorage(file);
+        assertTrue(storage.usesEarlierFormat());
+
+        AppState state = storage.load();
+
+        assertEquals(12, state.students().size());
+        assertEquals(6, state.rooms().size());
+        assertEquals(List.of("E1", "E2", "E3"), state.events().stream().map(DraftEvent::id).toList());
+        DraftEvent scheduled = state.events().getFirst();
+        assertEquals(EventStatus.SCHEDULED, scheduled.status());
+        assertEquals("R1", scheduled.roomId());
+        assertEquals(LocalTime.NOON, scheduled.startTime());
+        assertEquals(AttendanceResponse.ACCEPTED, scheduled.responses().get("S1"));
+        assertEquals(AttendanceResponse.ACCEPTED, scheduled.responses().get("S2"));
+        assertEquals(AttendanceResponse.DECLINED, scheduled.responses().get("S3"));
+        assertEquals(AttendanceResponse.PENDING, scheduled.responses().get("S4"));
+        assertTrue(state.closures().isEmpty());
+        assertTrue(state.reschedulingHistory().isEmpty());
+        // loading migrates in memory only
+        assertArrayEquals(original, Files.readAllBytes(file));
+        assertEquals(1, filesInDirectory());
+    }
+
 }
