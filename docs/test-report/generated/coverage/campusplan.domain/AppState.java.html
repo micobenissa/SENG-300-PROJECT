@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AppState.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.domain</a> &gt; <span class="el_source">AppState.java</span></div><h1>AppState.java</h1><pre class="source lang-java linenums">package campusplan.domain;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -8,76 +10,206 @@ import java.util.Locale;
 import java.util.Set;
 
 public record AppState(List&lt;Student&gt; students, List&lt;Room&gt; rooms,
-                       List&lt;Availability&gt; availability, List&lt;DraftEvent&gt; events) {
-<span class="fc" id="L12">    public AppState {</span>
-<span class="fc" id="L13">        Rules.items(students, &quot;Students&quot;);</span>
-<span class="fc" id="L14">        Rules.items(rooms, &quot;Rooms&quot;);</span>
-<span class="fc" id="L15">        Rules.items(availability, &quot;Availability&quot;);</span>
-<span class="fc" id="L16">        Rules.items(events, &quot;Events&quot;);</span>
-        // Keep callers from changing the lists after this state has been checked.
-<span class="fc" id="L18">        students = List.copyOf(students);</span>
-<span class="fc" id="L19">        rooms = List.copyOf(rooms);</span>
-<span class="fc" id="L20">        events = List.copyOf(events);</span>
+                       List&lt;Availability&gt; availability, List&lt;DraftEvent&gt; events,
+                       List&lt;RoomClosure&gt; closures, List&lt;RescheduleRecord&gt; reschedulingHistory) {
 
-<span class="fc" id="L22">        Set&lt;String&gt; studentIds = new HashSet&lt;&gt;();</span>
-<span class="fc" id="L23">        Set&lt;String&gt; emails = new HashSet&lt;&gt;();</span>
-<span class="fc bfc" id="L24" title="All 2 branches covered.">        for (Student student : students) {</span>
-<span class="fc bfc" id="L25" title="All 4 branches covered.">            if (!studentIds.add(student.id()) || !emails.add(student.email())) {</span>
-<span class="fc" id="L26">                throw new IllegalArgumentException(&quot;Student IDs and emails must be unique.&quot;);</span>
+    /** A state with no closures and no rescheduling history, as every P1 and P2 state was. */
+    public AppState(List&lt;Student&gt; students, List&lt;Room&gt; rooms,
+                    List&lt;Availability&gt; availability, List&lt;DraftEvent&gt; events) {
+<span class="fc" id="L19">        this(students, rooms, availability, events, List.of(), List.of());</span>
+<span class="fc" id="L20">    }</span>
+
+<span class="fc" id="L22">    public AppState {</span>
+<span class="fc" id="L23">        Rules.items(students, &quot;Students&quot;);</span>
+<span class="fc" id="L24">        Rules.items(rooms, &quot;Rooms&quot;);</span>
+<span class="fc" id="L25">        Rules.items(availability, &quot;Availability&quot;);</span>
+<span class="fc" id="L26">        Rules.items(events, &quot;Events&quot;);</span>
+<span class="fc" id="L27">        Rules.items(closures, &quot;Room closures&quot;);</span>
+<span class="fc" id="L28">        Rules.items(reschedulingHistory, &quot;Rescheduling history&quot;);</span>
+        // Keep callers from changing the lists after this state has been checked.
+<span class="fc" id="L30">        students = List.copyOf(students);</span>
+<span class="fc" id="L31">        rooms = List.copyOf(rooms);</span>
+<span class="fc" id="L32">        events = List.copyOf(events);</span>
+<span class="fc" id="L33">        closures = List.copyOf(closures);</span>
+<span class="fc" id="L34">        reschedulingHistory = List.copyOf(reschedulingHistory);</span>
+
+<span class="fc" id="L36">        Set&lt;String&gt; studentIds = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L37">        Set&lt;String&gt; emails = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L38" title="All 2 branches covered.">        for (Student student : students) {</span>
+<span class="fc bfc" id="L39" title="All 4 branches covered.">            if (!studentIds.add(student.id()) || !emails.add(student.email())) {</span>
+<span class="fc" id="L40">                throw new IllegalArgumentException(&quot;Student IDs and emails must be unique.&quot;);</span>
             }
-<span class="fc" id="L28">        }</span>
-<span class="fc" id="L29">        Set&lt;String&gt; roomIds = new HashSet&lt;&gt;();</span>
-<span class="fc" id="L30">        Set&lt;String&gt; roomNames = new HashSet&lt;&gt;();</span>
-<span class="fc bfc" id="L31" title="All 2 branches covered.">        for (Room room : rooms) {</span>
-<span class="fc bfc" id="L32" title="All 4 branches covered.">            if (!roomIds.add(room.id()) || !roomNames.add(room.name().toLowerCase(Locale.ROOT))) {</span>
-<span class="fc" id="L33">                throw new IllegalArgumentException(&quot;Room IDs and names must be unique.&quot;);</span>
-            }
-<span class="fc" id="L35">        }</span>
-<span class="fc" id="L36">        Set&lt;String&gt; eventIds = new HashSet&lt;&gt;();</span>
-<span class="fc bfc" id="L37" title="All 2 branches covered.">        for (DraftEvent event : events) {</span>
-<span class="fc bfc" id="L38" title="All 2 branches covered.">            if (!eventIds.add(event.id())) {</span>
-<span class="fc" id="L39">                throw new IllegalArgumentException(&quot;Event IDs must be unique.&quot;);</span>
-            }
-<span class="fc bfc" id="L41" title="All 2 branches covered.">            if (!studentIds.containsAll(event.inviteeIds())) {</span>
-<span class="fc" id="L42">                throw new IllegalArgumentException(&quot;Event contains an unknown student ID.&quot;);</span>
-            }
-<span class="fc" id="L44">        }</span>
-<span class="fc bfc" id="L45" title="All 2 branches covered.">        for (Availability interval : availability) {</span>
-<span class="fc bfc" id="L46" title="All 2 branches covered.">            if (!studentIds.contains(interval.studentId())) {</span>
-<span class="fc" id="L47">                throw new IllegalArgumentException(&quot;Availability contains an unknown student ID.&quot;);</span>
+<span class="fc" id="L42">        }</span>
+<span class="fc" id="L43">        Set&lt;String&gt; roomIds = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L44">        Set&lt;String&gt; roomNames = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">        for (Room room : rooms) {</span>
+<span class="fc bfc" id="L46" title="All 4 branches covered.">            if (!roomIds.add(room.id()) || !roomNames.add(room.name().toLowerCase(Locale.ROOT))) {</span>
+<span class="fc" id="L47">                throw new IllegalArgumentException(&quot;Room IDs and names must be unique.&quot;);</span>
             }
 <span class="fc" id="L49">        }</span>
-<span class="fc" id="L50">        availability = merge(availability);</span>
-<span class="fc" id="L51">    }</span>
+<span class="fc" id="L50">        Set&lt;String&gt; eventIds = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        for (DraftEvent event : events) {</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">            if (!eventIds.add(event.id())) {</span>
+<span class="fc" id="L53">                throw new IllegalArgumentException(&quot;Event IDs must be unique.&quot;);</span>
+            }
+<span class="fc bfc" id="L55" title="All 2 branches covered.">            if (!studentIds.containsAll(event.inviteeIds())) {</span>
+<span class="fc" id="L56">                throw new IllegalArgumentException(&quot;Event contains an unknown student ID.&quot;);</span>
+            }
+<span class="fc" id="L58">        }</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">        for (Availability interval : availability) {</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">            if (!studentIds.contains(interval.studentId())) {</span>
+<span class="fc" id="L61">                throw new IllegalArgumentException(&quot;Availability contains an unknown student ID.&quot;);</span>
+            }
+<span class="fc" id="L63">        }</span>
+<span class="fc" id="L64">        availability = mergeIntervals(availability);</span>
+<span class="fc" id="L65">        checkSchedule(rooms, availability, events);</span>
+<span class="fc" id="L66">        checkClosuresAndHistory(roomIds, eventIds, closures, reschedulingHistory);</span>
+<span class="fc" id="L67">    }</span>
 
-    private static List&lt;Availability&gt; merge(List&lt;Availability&gt; intervals) {
-        // Put each student's intervals in order before joining touching ones.
-<span class="fc" id="L55">        List&lt;Availability&gt; sorted = intervals.stream().sorted(Comparator</span>
-<span class="fc" id="L56">                .comparing(Availability::studentId).thenComparing(Availability::date)</span>
-<span class="fc" id="L57">                .thenComparing(Availability::start).thenComparing(Availability::end)).toList();</span>
-<span class="fc" id="L58">        List&lt;Availability&gt; result = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L59" title="All 2 branches covered.">        for (Availability next : sorted) {</span>
-<span class="fc bfc" id="L60" title="All 2 branches covered.">            if (!result.isEmpty()) {</span>
-<span class="fc" id="L61">                Availability last = result.getLast();</span>
-<span class="fc bfc" id="L62" title="All 4 branches covered.">                if (last.studentId().equals(next.studentId()) &amp;&amp; last.date().equals(next.date())</span>
-<span class="fc bfc" id="L63" title="All 2 branches covered.">                        &amp;&amp; !next.start().isAfter(last.end())) {</span>
-                    // Joined intervals also cover events crossing their shared boundary.
-<span class="fc" id="L65">                    result.set(result.size() - 1, new Availability(last.studentId(), last.date(),</span>
-<span class="fc bfc" id="L66" title="All 2 branches covered.">                            last.start(), last.end().isAfter(next.end()) ? last.end() : next.end()));</span>
-<span class="fc" id="L67">                    continue;</span>
+    // Closures may overlap each other and may overlap existing reservations (those events are flagged,
+    // not removed). Only exact duplicates and unknown references are rejected.
+    private static void checkClosuresAndHistory(Set&lt;String&gt; roomIds, Set&lt;String&gt; eventIds,
+                                                List&lt;RoomClosure&gt; closures, List&lt;RescheduleRecord&gt; history) {
+<span class="fc" id="L73">        Set&lt;String&gt; closureIds = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        for (int i = 0; i &lt; closures.size(); i++) {</span>
+<span class="fc" id="L75">            RoomClosure closure = closures.get(i);</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">            if (!closureIds.add(closure.id())) {</span>
+<span class="fc" id="L77">                throw new IllegalArgumentException(&quot;Closure IDs must be unique.&quot;);</span>
+            }
+<span class="fc bfc" id="L79" title="All 2 branches covered.">            if (!roomIds.contains(closure.roomId())) {</span>
+<span class="fc" id="L80">                throw new IllegalArgumentException(&quot;A closure uses an unknown room.&quot;);</span>
+            }
+<span class="fc bfc" id="L82" title="All 2 branches covered.">            for (int j = i + 1; j &lt; closures.size(); j++) {</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">                if (closure.samePeriod(closures.get(j))) {</span>
+<span class="fc" id="L84">                    throw new IllegalArgumentException(&quot;The same closure is recorded twice for a room.&quot;);</span>
                 }
             }
-<span class="fc" id="L70">            result.add(next);</span>
-<span class="fc" id="L71">        }</span>
-<span class="fc" id="L72">        return List.copyOf(result);</span>
+        }
+<span class="fc bfc" id="L88" title="All 2 branches covered.">        for (RescheduleRecord entry : history) {</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">            if (!eventIds.contains(entry.eventId())) {</span>
+<span class="fc" id="L90">                throw new IllegalArgumentException(&quot;Rescheduling history refers to an unknown event.&quot;);</span>
+            }
+<span class="pc bpc" id="L92" title="1 of 4 branches missed.">            if (!roomIds.contains(entry.oldRoomId()) || !roomIds.contains(entry.newRoomId())) {</span>
+<span class="fc" id="L93">                throw new IllegalArgumentException(&quot;Rescheduling history refers to an unknown room.&quot;);</span>
+            }
+<span class="fc" id="L95">        }</span>
+<span class="fc" id="L96">    }</span>
+
+    // Reservations and accepted attendance must never conflict, in any state the app can hold or load.
+    private static void checkSchedule(List&lt;Room&gt; rooms, List&lt;Availability&gt; availability, List&lt;DraftEvent&gt; events) {
+<span class="fc" id="L100">        Set&lt;String&gt; roomIds = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L101">        rooms.forEach(room -&gt; roomIds.add(room.id()));</span>
+<span class="fc" id="L102">        List&lt;DraftEvent&gt; scheduled = events.stream().filter(DraftEvent::isScheduled).toList();</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        for (int i = 0; i &lt; scheduled.size(); i++) {</span>
+<span class="fc" id="L104">            DraftEvent event = scheduled.get(i);</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">            if (!roomIds.contains(event.roomId())) {</span>
+<span class="fc" id="L106">                throw new IllegalArgumentException(&quot;Event \&quot;&quot; + event.title() + &quot;\&quot; uses an unknown room.&quot;);</span>
+            }
+<span class="fc bfc" id="L108" title="All 2 branches covered.">            for (int j = i + 1; j &lt; scheduled.size(); j++) {</span>
+<span class="fc" id="L109">                DraftEvent other = scheduled.get(j);</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">                if (event.roomId().equals(other.roomId())</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">                        &amp;&amp; event.overlaps(other.scheduledDate(), other.startTime(), other.endTime())) {</span>
+<span class="fc" id="L112">                    throw new IllegalArgumentException(&quot;Events \&quot;&quot; + event.title() + &quot;\&quot; and \&quot;&quot; + other.title()</span>
+                            + &quot;\&quot; reserve the same room at overlapping times.&quot;);
+                }
+<span class="fc bfc" id="L115" title="All 2 branches covered.">                for (String studentId : event.inviteeIds()) {</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">                    if (event.responses().get(studentId) == AttendanceResponse.ACCEPTED</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">                            &amp;&amp; other.responses().get(studentId) == AttendanceResponse.ACCEPTED</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">                            &amp;&amp; event.overlaps(other.scheduledDate(), other.startTime(), other.endTime())) {</span>
+<span class="fc" id="L119">                        throw new IllegalArgumentException(&quot;A student accepted overlapping events \&quot;&quot;</span>
+<span class="fc" id="L120">                                + event.title() + &quot;\&quot; and \&quot;&quot; + other.title() + &quot;\&quot;.&quot;);</span>
+                    }
+<span class="fc" id="L122">                }</span>
+            }
+<span class="fc bfc" id="L124" title="All 2 branches covered.">            for (String studentId : event.inviteeIds()) {</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">                if (event.responses().get(studentId) == AttendanceResponse.ACCEPTED</span>
+<span class="fc bfc" id="L126" title="All 4 branches covered.">                        &amp;&amp; availability.stream().noneMatch(interval -&gt; interval.studentId().equals(studentId)</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">                        &amp;&amp; interval.covers(event.scheduledDate(), event.startTime(), event.endTime()))) {</span>
+<span class="fc" id="L128">                    throw new IllegalArgumentException(&quot;A student accepted \&quot;&quot; + event.title()</span>
+                            + &quot;\&quot; without availability for the whole time.&quot;);
+                }
+<span class="fc" id="L131">            }</span>
+        }
+<span class="fc" id="L133">    }</span>
+
+    public AppState withStudents(List&lt;Student&gt; students) {
+<span class="fc" id="L136">        return new AppState(students, rooms, availability, events, closures, reschedulingHistory);</span>
+    }
+
+    public AppState withAvailability(List&lt;Availability&gt; availability) {
+<span class="fc" id="L140">        return new AppState(students, rooms, availability, events, closures, reschedulingHistory);</span>
+    }
+
+    public AppState withEvents(List&lt;DraftEvent&gt; events) {
+<span class="fc" id="L144">        return new AppState(students, rooms, availability, events, closures, reschedulingHistory);</span>
+    }
+
+    public AppState withClosures(List&lt;RoomClosure&gt; closures) {
+<span class="fc" id="L148">        return new AppState(students, rooms, availability, events, closures, reschedulingHistory);</span>
+    }
+
+    /** A moved event and its history entry change together, so one state holds both. */
+    public AppState withEventsAndHistory(List&lt;DraftEvent&gt; events, List&lt;RescheduleRecord&gt; reschedulingHistory) {
+<span class="fc" id="L153">        return new AppState(students, rooms, availability, events, closures, reschedulingHistory);</span>
+    }
+
+    /** True when any closure covers part of this room and half-open interval. Overlapping closures act as one. */
+    public boolean roomClosed(String roomId, LocalDate date, LocalTime start, LocalTime end) {
+<span class="fc" id="L158">        return closures.stream().anyMatch(closure -&gt; closure.overlaps(roomId, date, start, end));</span>
+    }
+
+    /** The closures that overlap a scheduled event's room and time. Empty for drafts and cancelled events. */
+    public List&lt;RoomClosure&gt; closuresAffecting(DraftEvent event) {
+<span class="fc bfc" id="L163" title="All 2 branches covered.">        if (!event.isScheduled()) {</span>
+<span class="fc" id="L164">            return List.of();</span>
+        }
+<span class="fc" id="L166">        return closures.stream().filter(closure -&gt; closure.overlaps(event.roomId(), event.scheduledDate(),</span>
+<span class="fc" id="L167">                event.startTime(), event.endTime())).toList();</span>
+    }
+
+    /**
+     * The NEEDS_REPLAN flag. It is worked out from the current closures and never stored, so removing
+     * the last overlapping closure, cancelling the event or moving it clears the flag by itself.
+     */
+    public boolean needsReplan(DraftEvent event) {
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        return !closuresAffecting(event).isEmpty();</span>
+    }
+
+    /** The earlier plans of one event, oldest first. */
+    public List&lt;RescheduleRecord&gt; historyOf(String eventId) {
+<span class="fc" id="L180">        return reschedulingHistory.stream().filter(entry -&gt; entry.eventId().equals(eventId)).toList();</span>
+    }
+
+    /** Sorts intervals and joins overlapping or touching ones for each student and date. */
+    public static List&lt;Availability&gt; mergeIntervals(List&lt;Availability&gt; intervals) {
+        // Put each student's intervals in order before joining touching ones.
+<span class="fc" id="L186">        List&lt;Availability&gt; sorted = intervals.stream().sorted(Comparator</span>
+<span class="fc" id="L187">                .comparing(Availability::studentId).thenComparing(Availability::date)</span>
+<span class="fc" id="L188">                .thenComparing(Availability::start).thenComparing(Availability::end)).toList();</span>
+<span class="fc" id="L189">        List&lt;Availability&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        for (Availability next : sorted) {</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">            if (!result.isEmpty()) {</span>
+<span class="fc" id="L192">                Availability last = result.getLast();</span>
+<span class="fc bfc" id="L193" title="All 4 branches covered.">                if (last.studentId().equals(next.studentId()) &amp;&amp; last.date().equals(next.date())</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">                        &amp;&amp; !next.start().isAfter(last.end())) {</span>
+                    // Joined intervals also cover events crossing their shared boundary.
+<span class="fc" id="L196">                    result.set(result.size() - 1, new Availability(last.studentId(), last.date(),</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">                            last.start(), last.end().isAfter(next.end()) ? last.end() : next.end()));</span>
+<span class="fc" id="L198">                    continue;</span>
+                }
+            }
+<span class="fc" id="L201">            result.add(next);</span>
+<span class="fc" id="L202">        }</span>
+<span class="fc" id="L203">        return List.copyOf(result);</span>
     }
 
     public static AppState empty() {
-<span class="fc" id="L76">        return new AppState(List.of(), List.of(), List.of(), List.of());</span>
+<span class="fc" id="L207">        return new AppState(List.of(), List.of(), List.of(), List.of());</span>
     }
 
     public boolean isEmpty() {
-<span class="pc bpc" id="L80" title="2 of 8 branches missed.">        return students.isEmpty() &amp;&amp; rooms.isEmpty() &amp;&amp; availability.isEmpty() &amp;&amp; events.isEmpty();</span>
+<span class="pc bpc" id="L211" title="2 of 8 branches missed.">        return students.isEmpty() &amp;&amp; rooms.isEmpty() &amp;&amp; availability.isEmpty() &amp;&amp; events.isEmpty()</span>
+<span class="pc bpc" id="L212" title="2 of 4 branches missed.">                &amp;&amp; closures.isEmpty() &amp;&amp; reschedulingHistory.isEmpty();</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

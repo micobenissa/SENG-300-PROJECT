@@ -1,6 +1,6 @@
-# P1 and P2 tests
+# P1, P2 and P3 tests
 
-This report covers both releases. The P2 tests are listed in [P2 tests](#p2-tests). The sections up to [Generated test results](#generated-test-results) describe the P1 release; the paragraph below and the generated reports are from the P1 run.
+This report covers all three releases. The P2 tests are listed in [P2 tests](#p2-tests) and the P3 tests in [P3 tests](#p3-tests). The sections up to [Coverage and limits](#coverage-and-limits) describe the P1 release, and the paragraph below is the P1 run. The reports in `generated/` are from the P3 release run on 9 December 2026: **299 tests passed** (see [P3 results](#p3-results)).
 
 P1: we ran `.\mvnw.cmd clean verify` on 26 October 2026 using JDK 21 and Maven 3.9.11 on Windows 11 Home `10.0.26200`. All **88 tests passed**, with no failures, errors or skipped tests. The reports were regenerated from tested source commit `b161358302bf3a1630749cf1bd0faf09da387c4b`.
 
@@ -27,7 +27,7 @@ Close the CLI before rebuilding because Windows can lock the running JAR. On mac
 - [Coverage XML](generated/coverage/jacoco.xml) and [CSV](generated/coverage/jacoco.csv)
 - Raw JUnit XML files in `generated/junit/`.
 
-Maven and JaCoCo produce the HTML reports automatically. We included their supporting files so the reports open locally. The written report is this Markdown file. Running `verify` again creates new reports under `target/reports/`, `target/surefire-reports/` and `target/site/jacoco/`.
+These reports are from the P3 release run at commit `1934de98a86421004fb7de1b38c19da94f88e05a`. Maven and JaCoCo produce the HTML reports automatically. We included their supporting files so the reports open locally. The written report is this Markdown file. Running `verify` again creates new reports under `target/reports/`, `target/surefire-reports/` and `target/site/jacoco/`.
 
 ## Test strategy
 
@@ -69,7 +69,17 @@ These are the IDs used in the `test_ids` column of [traceability.csv](../traceab
 | T16 | [ScheduledStorageTest](../../src/test/java/campusplan/persistence/ScheduledStorageTest.java): P2 round trip, P1 file still loads, conflicting file rejected and not overwritten |
 | T17 | [SchedulingConsoleTest](../../src/test/java/campusplan/cli/SchedulingConsoleTest.java): demo flow and the full P2 flow through the menus |
 
-M01-M04 are the reproducible [acceptance checks](#acceptance-checks) below. The [generated results](#generated-test-results) record our test results.
+| T18 | [RoomClosureTest](../../src/test/java/campusplan/domain/RoomClosureTest.java): closure interval rules, half-open overlap and same-period comparison |
+| T19 | [ClosureStateTest](../../src/test/java/campusplan/domain/ClosureStateTest.java): closures and history in the state, the derived NEEDS_REPLAN flag, response reset on a move |
+| T20 | [RoomOpenRuleTest](../../src/test/java/campusplan/application/scheduling/RoomOpenRuleTest.java): closed rooms in suggestions and replacement suggestions |
+| T21 | [ReplacementServiceTest](../../src/test/java/campusplan/application/ReplacementServiceTest.java): alternatives, preview, confirm, stale previews, history, undo and redo |
+| T22 | [ClosureServiceTest](../../src/test/java/campusplan/application/ClosureServiceTest.java): closure operations, affected events, blocked booking and acceptance, undo and redo |
+| T23 | [MigrationTest](../../src/test/java/campusplan/persistence/MigrationTest.java): P2 file migration, backup, failures and versions |
+| T24 | [ClosureRestartTest](../../src/test/java/campusplan/persistence/ClosureRestartTest.java): closures, history and responses after a restart |
+| T25 | [ClosureConsoleTest](../../src/test/java/campusplan/cli/ClosureConsoleTest.java): the P3 menus and the full P3 flow |
+| T26 | [ReplacementPlannerTest](../../src/test/java/campusplan/application/ReplacementPlannerTest.java): eligibility, lost eligibility and response resets for a proposed move |
+
+M01-M04 are the reproducible [acceptance checks](#acceptance-checks) below. M05 and M06 are the [P3 acceptance checks](#p3-acceptance-checks). The [generated results](#generated-test-results) record our test results.
 
 ## Regression tests
 
@@ -108,9 +118,9 @@ Check the counts in both sample files. In `seed.json`, E1 has six invitees, a 12
 
 **Result:** sample counts and references passed. A separate calculation found 15 valid E1 candidates and 90 E3 candidates in the main seed, and zero for every event in the no-result file. These checks validate our sample data; scheduling itself is planned for P2.
 
-## Generated test results
+## P1 test results
 
-The included JUnit XML records the following totals. Parameterized test cases count as separate tests.
+The P1 JUnit XML recorded the following totals. Parameterized test cases count as separate tests.
 
 | Test class | Tests | Failures | Errors | Skipped |
 | --- | ---: | ---: | ---: | ---: |
@@ -128,7 +138,7 @@ The included JUnit XML records the following totals. Parameterized test cases co
 
 ## Coverage and limits
 
-These values come from the included JaCoCo report.
+These values came from the P1 JaCoCo report. The P3 reports in `generated/` have replaced it; the P3 figures are under [P3 coverage](#p3-coverage).
 
 | Package | Lines covered | Line coverage | Branches covered | Branch coverage |
 | --- | ---: | ---: | ---: | ---: |
@@ -172,8 +182,73 @@ Regression tests required by the brief: cancel, failed validation, undo after sc
 
 The total is 194, not 214, because the expanded `RoomTest` (21 cases, [#25](https://github.com/micobenissa/SENG-300-PROJECT/issues/25)) was not yet on `main`; that run still had the single P1 `RoomTest` case. Every other class matched the expected counts, including `AvailabilityTest` with 45.
 
-**Results for the P2 release.** After [#25](https://github.com/micobenissa/SENG-300-PROJECT/issues/25) merges and `p2` is tagged, run `.\mvnw.cmd clean verify` again and record the commit, date, totals (214 expected) and the ten NFR-03 run times printed on the `NFR-03 run times (ms)` line. The reports from that run replace the P1 files under `generated/`. The P1 results above are not P2 evidence.
+**P2 release.** No `p2` tag was created, and the full suite was not rerun after [#25](https://github.com/micobenissa/SENG-300-PROJECT/issues/25) merged, so the 29 November run above is the only recorded P2 build. All the P2 code and tests, including the expanded `RoomTest`, are part of the P3 release run (299 tests); see [P3 results](#p3-results).
 
 ## P3 tests
 
-For P3, we will test overlapping/duplicate closures, affected-event flags, P2-file migration and backup (using `sample-data/p2-sample.json`), failed migration, replacement previews, response resets, rollback and complete rescheduling undo/redo.
+P3 adds 85 automated tests for the two change requests. With the 20 extra `RoomTest` cases from the P1 feedback, which had not reached `main` in P2, the full suite is **299 tests** (194 on `main` after P2 + 20 + 85). They all run under `verify`.
+
+| Layer | Test class | Tests | What it covers |
+| --- | --- | ---: | --- |
+| Domain | [RoomClosureTest](../../src/test/java/campusplan/domain/RoomClosureTest.java) | 15 | Closure intervals on the 08:00 and 22:00 edges, end before start, zero length, off the 30-minute mark by a minute, second or nanosecond, missing fields, half-open overlap, same room and date only, same-period comparison |
+| Domain | [ClosureStateTest](../../src/test/java/campusplan/domain/ClosureStateTest.java) | 7 | A closure over an existing reservation is allowed and flags the event; the flag at interval edges, in another room, for drafts and cancelled events; union of overlapping closures; duplicate, unknown-room and repeated-ID rejection; `movedTo` resets or keeps responses; history entries and their reference checks |
+| Application | [RoomOpenRuleTest](../../src/test/java/campusplan/application/scheduling/RoomOpenRuleTest.java) | 6 | A closed room is not suggested and is counted as a room rejection; the reason names the room and time; overlapping closures block their union; replacements leave out the current plan and ignore only the event's own booking and acceptances; replacements respect closures and can be empty |
+| Application | [ReplacementPlannerTest](../../src/test/java/campusplan/application/ReplacementPlannerTest.java) | 6 | Who can attend, who loses eligibility and which responses reset for a time change and a room-only change; own and other acceptances; nothing to reset; invalid previews; equal previews for equal states |
+| Application | [ClosureServiceTest](../../src/test/java/campusplan/application/ClosureServiceTest.java) | 13 | Add, duplicate, overlap and invalid closures; reservation and responses kept; flag cleared only with the last overlapping closure; closed room not suggested or bookable; stale suggestion; ACCEPTED blocked, DECLINED and PENDING allowed; flagged event still holds its room and commitments; cancel; ordering; undo and redo |
+| Application | [ReplacementServiceTest](../../src/test/java/campusplan/application/ReplacementServiceTest.java) | 18 | Alternatives from the original constraints; other reservations and acceptances apply; no-result report then cancel; preview content; invalid proposals; time change resets every response; room-only change keeps them; history; cancelled preview; room taken; closure, response, availability or cancellation after the preview; confirm twice; undo and redo as one step; restored plan flagged again; new change clears redo; failed move not recorded |
+| Storage | [MigrationTest](../../src/test/java/campusplan/persistence/MigrationTest.java) | 11 | The unchanged P2 sample loads with IDs and responses; loading does not write; byte-identical backup before the first save; one backup only; an existing backup is kept; failed backup; failed replacement; three broken P2 files; six unknown versions; versioned file missing a collection; P1 and missing files; the P3 sample |
+| Storage | [ClosureRestartTest](../../src/test/java/campusplan/persistence/ClosureRestartTest.java) | 2 | Closures, a moved event, its history and new responses saved from a migrated file and read back; the flag after a restart; save after undo |
+| CLI | [ClosureConsoleTest](../../src/test/java/campusplan/cli/ClosureConsoleTest.java) | 7 | Closure flags an event and shows on every screen; bad input and duplicates; preview cancelled; room-only move; full P3 flow with history, undo, redo, save and restart; no alternatives, then keep or cancel; drafts cannot be rescheduled; the menu reports the P2 backup |
+| Domain (P1 feedback) | [RoomTest](../../src/test/java/campusplan/domain/RoomTest.java) | 21 (was 1 on `main`) | The expanded class described under P2 tests, now merged |
+
+The existing `SchedulingConsoleTest` has one changed assertion: the main menu title is now `CampusPlan | P3`. No other P1 or P2 test changed, and all of them pass.
+
+**Regression tests the brief names for P3.** Migration from the P2 data format: `MigrationTest.theP2SampleLoadsWithoutEditsKeepingIdsAndResponsesWithNoClosuresOrHistory` and `theFirstSaveBacksUpTheOriginalAndWritesTheNewFormatOnce`. Failed rescheduling rollback: `ReplacementServiceTest.aPreviewWhoseRoomWasTakenIsRejectedAndNothingChanges`, `aPreviewGoesStaleWhenAClosureAResponseOrAvailabilityChanges` and `aFailedMoveDoesNotEnterTheUndoHistory`.
+
+### P3 acceptance checks
+
+**M05 Migrate a P2 file with the packaged JAR.** Copy `sample-data/p2-sample.json` to a trial path and start the app with `--data`. The app says the file is in the P1/P2 format and names the backup. Close Cedar 101 on 2026-10-24 from 12:00 to 13:00: "Project planning" is flagged NEEDS_REPLAN. Save. **Result:** the file starts with `"version" : 3`, a `.p2-backup` file sits beside it, and `cmp` shows the backup is identical to the original sample.
+
+**M06 Replan through the menus.** Continuing from M05: choose Scheduling, Reschedule an event, pick "Project planning", preview the first alternative (Maple 202 at the same time), answer no, then repeat and answer yes. View the rescheduling history, undo, redo, save and restart. **Result:** the preview showed both plans, the five invitees who can attend, nobody losing eligibility and "Responses: kept, because only the room changes". No changed nothing. Yes moved the event and kept S1 and S2 ACCEPTED and S3 DECLINED. Undo flagged the event again; redo cleared it. After the restart the closure, the new room and the history entry were all present.
+
+### P3 coverage
+
+From the JaCoCo report of the development run below. The release run's own coverage report is in [generated/coverage](generated/coverage/index.html).
+
+| Package | Lines covered | Line coverage | Branches covered | Branch coverage |
+| --- | ---: | ---: | ---: | ---: |
+| `campusplan/domain` | 303/304 | 99.7% | 296/318 | 93.1% |
+| `campusplan/application` | 291/293 | 99.3% | 162/170 | 95.3% |
+| `campusplan/application/scheduling` | 115/115 | 100.0% | 37/38 | 97.4% |
+| `campusplan/application/history` | 39/39 | 100.0% | 12/12 | 100.0% |
+| `campusplan/persistence` | 87/88 | 98.9% | 31/36 | 86.1% |
+| `campusplan/cli` | 551/601 | 91.7% | 182/227 | 80.2% |
+| `campusplan` | 0/42 | 0.0% | 0/14 | 0.0% |
+
+The missed domain line is the `oldStart`/`newStart` ordering check in `RescheduleRecord`, which the service can never trigger because it builds entries from valid events. Most missed domain branches are the null and short-circuit paths of record validation that were already uncovered in P2. The two missed application lines are the default-clock constructor. The missed persistence line is the "expected a JSON object" branch after a successful tree conversion. `Main` runs as a separate process in the packaged-JAR checks (M05, M06), so it shows as 0% here. The uncovered CLI branches are mostly back and invalid-choice paths in older menus.
+
+### P3 results
+
+**Development run (4 December 2026).** `./mvnw clean verify` on the P3 reference build, OpenJDK 21.0.13, Maven 3.9.11 (wrapper), Linux.
+
+| Result | Value |
+| --- | --- |
+| Tests run | 299 |
+| Failures, errors, skipped | 0, 0, 0 |
+| Build | BUILD SUCCESS |
+| NFR-03 slowest of 10 runs | 58 ms on the first run, 40 ms on a second (limit 2,000 ms), with five rules in the engine |
+
+Each step of the work was also built on its own in merge order: 229, 236, 247, 253, 259, 292 and 299 tests, all passing.
+
+**P3 release run (9 December 2026).** `.\mvnw.cmd clean verify` on `main` at commit `1934de98a86421004fb7de1b38c19da94f88e05a`, the commit tagged `p3`. Eclipse Temurin OpenJDK 21.0.12.1+1, Maven 3.9.11 (wrapper), Windows 11 (10.0, amd64), locale en_CA, UTF-8. Finished 2026-12-09 21:05:52 -06:00. The reports in `generated/` are from this run.
+
+| Result | Value |
+| --- | --- |
+| Tests run | 299, in 27 test classes |
+| Failures, errors, skipped | 0, 0, 0 |
+| Build | BUILD SUCCESS |
+| NFR-03 slowest of 10 runs | 55 ms (limit 2,000 ms) |
+
+Every test class ran the number of tests listed in the tables above, including `RoomTest` with 21 and `MigrationTest` with 11.
+
+`SuggestionPerformanceTest` prints only the slowest of its ten runs, so the individual run times were not recorded. NFR-03 asks for individual timings; this is a known gap in the evidence. The slowest run, 55 ms, is well under the 2-second limit.

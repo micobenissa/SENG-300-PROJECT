@@ -1,155 +1,528 @@
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CampusPlanService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.application</a> &gt; <span class="el_source">CampusPlanService.java</span></div><h1>CampusPlanService.java</h1><pre class="source lang-java linenums">package campusplan.application;
 
+import campusplan.application.history.Command;
+import campusplan.application.history.CommandHistory;
+import campusplan.application.history.StateChangeCommand;
+import campusplan.application.scheduling.Candidate;
+import campusplan.application.scheduling.SuggestionEngine;
+import campusplan.application.scheduling.SuggestionResult;
 import campusplan.domain.AppState;
+import campusplan.domain.AttendanceResponse;
 import campusplan.domain.Availability;
 import campusplan.domain.DraftEvent;
+import campusplan.domain.Eligibility;
+import campusplan.domain.EventStatus;
 import campusplan.domain.Feature;
+import campusplan.domain.RescheduleRecord;
 import campusplan.domain.Room;
+import campusplan.domain.RoomClosure;
 import campusplan.domain.Student;
 import campusplan.persistence.Storage;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * The application operations. The CLI calls these and never checks a rule itself.
+ *
+ * &lt;p&gt;Every change builds a complete, valid replacement state first, then commits it as one undoable
+ * command. A rejected change throws before anything is committed, so the state, the reservations and the
+ * undo history stay as they were.
+ */
 public final class CampusPlanService {
     private final Storage storage;
     private final Clock clock;
+    private final SuggestionEngine engine;
+<span class="fc" id="L47">    private final CommandHistory history = new CommandHistory();</span>
     // Each edit builds a valid replacement before it can replace the current state.
     private AppState state;
 
     public CampusPlanService(Storage storage) throws IOException {
-<span class="nc" id="L28">        this(storage, Clock.systemDefaultZone());</span>
-<span class="nc" id="L29">    }</span>
+<span class="nc" id="L52">        this(storage, Clock.systemDefaultZone());</span>
+<span class="nc" id="L53">    }</span>
 
-<span class="fc" id="L31">    public CampusPlanService(Storage storage, Clock clock) throws IOException {</span>
-<span class="fc" id="L32">        this.storage = Objects.requireNonNull(storage);</span>
-<span class="fc" id="L33">        this.clock = Objects.requireNonNull(clock);</span>
-<span class="fc" id="L34">        state = Objects.requireNonNull(storage.load(), &quot;Storage returned no state.&quot;);</span>
-<span class="fc" id="L35">    }</span>
+    public CampusPlanService(Storage storage, Clock clock) throws IOException {
+<span class="fc" id="L56">        this(storage, clock, SuggestionEngine.standard());</span>
+<span class="fc" id="L57">    }</span>
+
+<span class="fc" id="L59">    public CampusPlanService(Storage storage, Clock clock, SuggestionEngine engine) throws IOException {</span>
+<span class="fc" id="L60">        this.storage = Objects.requireNonNull(storage);</span>
+<span class="fc" id="L61">        this.clock = Objects.requireNonNull(clock);</span>
+<span class="fc" id="L62">        this.engine = Objects.requireNonNull(engine);</span>
+<span class="fc" id="L63">        state = Objects.requireNonNull(storage.load(), &quot;Storage returned no state.&quot;);</span>
+<span class="fc" id="L64">    }</span>
 
     public AppState state() {
-<span class="fc" id="L38">        return state;</span>
+<span class="fc" id="L67">        return state;</span>
     }
 
     public Student student(String id) {
-<span class="fc" id="L42">        return state.students().stream().filter(student -&gt; student.id().equals(id)).findFirst()</span>
-<span class="fc" id="L43">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Unknown student ID: &quot; + id));</span>
+<span class="fc" id="L71">        return state.students().stream().filter(student -&gt; student.id().equals(id)).findFirst()</span>
+<span class="fc" id="L72">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Unknown student ID: &quot; + id));</span>
     }
 
     public DraftEvent event(String id) {
-<span class="fc" id="L47">        return state.events().stream().filter(event -&gt; event.id().equals(id)).findFirst()</span>
-<span class="fc" id="L48">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Unknown event ID: &quot; + id));</span>
+<span class="fc" id="L76">        return state.events().stream().filter(event -&gt; event.id().equals(id)).findFirst()</span>
+<span class="fc" id="L77">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Unknown event ID: &quot; + id));</span>
     }
 
+    public Room room(String id) {
+<span class="fc" id="L81">        return state.rooms().stream().filter(room -&gt; room.id().equals(id)).findFirst()</span>
+<span class="fc" id="L82">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Unknown room ID: &quot; + id));</span>
+    }
+
+    // ---------------------------------------------------------------- students and rooms (P1)
+
     public Student createStudent(String name, String email) {
-<span class="fc" id="L52">        Student student = new Student(UUID.randomUUID().toString(), name, email);</span>
-<span class="fc" id="L53">        List&lt;Student&gt; students = new ArrayList&lt;&gt;(state.students());</span>
-<span class="fc" id="L54">        students.add(student);</span>
-<span class="fc" id="L55">        state = new AppState(students, state.rooms(), state.availability(), state.events());</span>
-<span class="fc" id="L56">        return student;</span>
+<span class="fc" id="L88">        Student student = new Student(UUID.randomUUID().toString(), name, email);</span>
+<span class="fc" id="L89">        List&lt;Student&gt; students = new ArrayList&lt;&gt;(state.students());</span>
+<span class="fc" id="L90">        students.add(student);</span>
+<span class="fc" id="L91">        commit(&quot;Create student &quot; + student.name(), state.withStudents(students));</span>
+<span class="fc" id="L92">        return student;</span>
     }
 
     public Student editStudent(String id, String name, String email) {
-<span class="fc" id="L60">        Student previous = student(id);</span>
-<span class="fc" id="L61">        Student replacement = new Student(previous.id(), name, email);</span>
-<span class="fc" id="L62">        List&lt;Student&gt; students = new ArrayList&lt;&gt;(state.students());</span>
-<span class="fc" id="L63">        students.set(students.indexOf(previous), replacement);</span>
-<span class="fc" id="L64">        state = new AppState(students, state.rooms(), state.availability(), state.events());</span>
-<span class="fc" id="L65">        return replacement;</span>
+<span class="fc" id="L96">        Student previous = student(id);</span>
+<span class="fc" id="L97">        Student replacement = new Student(previous.id(), name, email);</span>
+<span class="fc" id="L98">        List&lt;Student&gt; students = new ArrayList&lt;&gt;(state.students());</span>
+<span class="fc" id="L99">        students.set(students.indexOf(previous), replacement);</span>
+<span class="fc" id="L100">        commit(&quot;Edit student &quot; + replacement.name(), state.withStudents(students));</span>
+<span class="fc" id="L101">        return replacement;</span>
     }
 
     public List&lt;Student&gt; searchStudents(String query) {
-<span class="fc bfc" id="L69" title="All 2 branches covered.">        if (query == null) {</span>
-<span class="fc" id="L70">            throw new IllegalArgumentException(&quot;Search text is required.&quot;);</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        if (query == null) {</span>
+<span class="fc" id="L106">            throw new IllegalArgumentException(&quot;Search text is required.&quot;);</span>
         }
-<span class="fc" id="L72">        String search = query.trim().toLowerCase(Locale.ROOT);</span>
-<span class="fc" id="L73">        return state.students().stream().filter(student -&gt;</span>
-<span class="fc bfc" id="L74" title="All 4 branches covered.">                student.name().toLowerCase(Locale.ROOT).contains(search) || student.email().contains(search)).toList();</span>
+<span class="fc" id="L108">        String search = query.trim().toLowerCase(Locale.ROOT);</span>
+<span class="fc" id="L109">        return state.students().stream().filter(student -&gt;</span>
+<span class="fc bfc" id="L110" title="All 4 branches covered.">                student.name().toLowerCase(Locale.ROOT).contains(search) || student.email().contains(search)).toList();</span>
     }
 
     public List&lt;Room&gt; filterRooms(int minimumCapacity, Set&lt;Feature&gt; requiredFeatures) {
-<span class="fc bfc" id="L78" title="All 4 branches covered.">        if (minimumCapacity &lt; 1 || minimumCapacity &gt; 100) {</span>
-<span class="fc" id="L79">            throw new IllegalArgumentException(&quot;Minimum capacity must be 1-100.&quot;);</span>
+<span class="fc bfc" id="L114" title="All 4 branches covered.">        if (minimumCapacity &lt; 1 || minimumCapacity &gt; 100) {</span>
+<span class="fc" id="L115">            throw new IllegalArgumentException(&quot;Minimum capacity must be 1-100.&quot;);</span>
         }
-<span class="fc bfc" id="L81" title="All 4 branches covered.">        if (requiredFeatures == null || requiredFeatures.stream().anyMatch(Objects::isNull)) {</span>
-<span class="fc" id="L82">            throw new IllegalArgumentException(&quot;Room features must contain valid feature values.&quot;);</span>
+<span class="fc bfc" id="L117" title="All 4 branches covered.">        if (requiredFeatures == null || requiredFeatures.stream().anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L118">            throw new IllegalArgumentException(&quot;Room features must contain valid feature values.&quot;);</span>
         }
-<span class="fc bfc" id="L84" title="All 2 branches covered.">        return state.rooms().stream().filter(room -&gt; room.capacity() &gt;= minimumCapacity</span>
-<span class="fc bfc" id="L85" title="All 2 branches covered.">                &amp;&amp; room.features().containsAll(requiredFeatures)).toList();</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">        return state.rooms().stream().filter(room -&gt; room.capacity() &gt;= minimumCapacity</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">                &amp;&amp; room.features().containsAll(requiredFeatures)).toList();</span>
     }
 
+    // ---------------------------------------------------------------- availability
+
     public List&lt;Availability&gt; setAvailability(String studentId, LocalDate date, List&lt;Availability&gt; intervals) {
-<span class="fc" id="L89">        student(studentId);</span>
-<span class="fc bfc" id="L90" title="All 6 branches covered.">        if (date == null || intervals == null || intervals.stream().anyMatch(Objects::isNull)) {</span>
-<span class="fc" id="L91">            throw new IllegalArgumentException(&quot;Availability date and intervals are required.&quot;);</span>
+<span class="fc" id="L127">        student(studentId);</span>
+<span class="fc bfc" id="L128" title="All 6 branches covered.">        if (date == null || intervals == null || intervals.stream().anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L129">            throw new IllegalArgumentException(&quot;Availability date and intervals are required.&quot;);</span>
         }
-<span class="fc bfc" id="L93" title="All 2 branches covered.">        for (Availability interval : intervals) {</span>
-<span class="fc bfc" id="L94" title="All 4 branches covered.">            if (!studentId.equals(interval.studentId()) || !date.equals(interval.date())) {</span>
-<span class="fc" id="L95">                throw new IllegalArgumentException(&quot;Each interval must match the selected student and date.&quot;);</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        for (Availability interval : intervals) {</span>
+<span class="fc bfc" id="L132" title="All 4 branches covered.">            if (!studentId.equals(interval.studentId()) || !date.equals(interval.date())) {</span>
+<span class="fc" id="L133">                throw new IllegalArgumentException(&quot;Each interval must match the selected student and date.&quot;);</span>
             }
-<span class="fc" id="L97">        }</span>
-<span class="fc" id="L98">        requireCurrentOrFuture(date, &quot;Availability date&quot;);</span>
+<span class="fc" id="L135">        }</span>
+<span class="fc" id="L136">        requireCurrentOrFuture(date, &quot;Availability date&quot;);</span>
+<span class="fc" id="L137">        requireAcceptedAttendanceStillCovered(studentId, date, AppState.mergeIntervals(intervals));</span>
         // Replace only this date; leave the student's other dates and everyone else alone.
-<span class="fc" id="L100">        List&lt;Availability&gt; updated = new ArrayList&lt;&gt;(state.availability().stream()</span>
-<span class="fc bfc" id="L101" title="All 4 branches covered.">                .filter(interval -&gt; !(studentId.equals(interval.studentId()) &amp;&amp; date.equals(interval.date()))).toList());</span>
-<span class="fc" id="L102">        updated.addAll(intervals);</span>
-<span class="fc" id="L103">        state = new AppState(state.students(), state.rooms(), updated, state.events());</span>
-<span class="fc bfc" id="L104" title="All 2 branches covered.">        return state.availability().stream().filter(interval -&gt; studentId.equals(interval.studentId())</span>
-<span class="fc bfc" id="L105" title="All 2 branches covered.">                &amp;&amp; date.equals(interval.date())).toList();</span>
+<span class="fc" id="L139">        List&lt;Availability&gt; updated = new ArrayList&lt;&gt;(state.availability().stream()</span>
+<span class="fc bfc" id="L140" title="All 4 branches covered.">                .filter(interval -&gt; !(studentId.equals(interval.studentId()) &amp;&amp; date.equals(interval.date()))).toList());</span>
+<span class="fc" id="L141">        updated.addAll(intervals);</span>
+<span class="fc" id="L142">        commit(&quot;Update availability for &quot; + student(studentId).name() + &quot; on &quot; + date,</span>
+<span class="fc" id="L143">                state.withAvailability(updated));</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        return state.availability().stream().filter(interval -&gt; studentId.equals(interval.studentId())</span>
+<span class="fc bfc" id="L145" title="All 2 branches covered.">                &amp;&amp; date.equals(interval.date())).toList();</span>
     }
+
+    // An availability edit may not remove time the student has already accepted (FR-06).
+    private void requireAcceptedAttendanceStillCovered(String studentId, LocalDate date, List&lt;Availability&gt; merged) {
+<span class="fc" id="L150">        List&lt;String&gt; affected = state.events().stream()</span>
+<span class="pc bpc" id="L151" title="1 of 4 branches missed.">                .filter(event -&gt; event.isScheduled() &amp;&amp; event.scheduledDate().equals(date))</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">                .filter(event -&gt; event.responses().get(studentId) == AttendanceResponse.ACCEPTED)</span>
+<span class="fc" id="L153">                .filter(event -&gt; merged.stream().noneMatch(interval -&gt;</span>
+<span class="fc" id="L154">                        interval.covers(date, event.startTime(), event.endTime())))</span>
+<span class="fc" id="L155">                .map(event -&gt; &quot;\&quot;&quot; + event.title() + &quot;\&quot; &quot; + event.startTime() + &quot;-&quot; + event.endTime())</span>
+<span class="fc" id="L156">                .toList();</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        if (!affected.isEmpty()) {</span>
+<span class="fc" id="L158">            throw new IllegalArgumentException(&quot;This change would break accepted attendance for &quot;</span>
+<span class="fc" id="L159">                    + String.join(&quot;; &quot;, affected) + &quot;. Change the response to PENDING or DECLINED first.&quot;);</span>
+        }
+<span class="fc" id="L161">    }</span>
+
+    // ---------------------------------------------------------------- drafts
 
     public DraftEvent createDraft(String title, List&lt;String&gt; inviteeIds, LocalDate startDate, LocalDate endDate,
                                   int durationMinutes, Set&lt;Feature&gt; requiredFeatures, int minimumAttendance) {
-<span class="fc" id="L110">        DraftEvent event = new DraftEvent(UUID.randomUUID().toString(), title, inviteeIds,</span>
+<span class="fc" id="L167">        DraftEvent event = new DraftEvent(UUID.randomUUID().toString(), title, inviteeIds,</span>
                 startDate, endDate, durationMinutes, requiredFeatures, minimumAttendance);
-<span class="fc" id="L112">        requireCurrentOrFuture(event.startDate(), &quot;Event window start date&quot;);</span>
-<span class="fc" id="L113">        List&lt;DraftEvent&gt; events = new ArrayList&lt;&gt;(state.events());</span>
-<span class="fc" id="L114">        events.add(event);</span>
-<span class="fc" id="L115">        state = new AppState(state.students(), state.rooms(), state.availability(), events);</span>
-<span class="fc" id="L116">        return event;</span>
+<span class="fc" id="L169">        requireCurrentOrFuture(event.startDate(), &quot;Event window start date&quot;);</span>
+<span class="fc" id="L170">        List&lt;DraftEvent&gt; events = new ArrayList&lt;&gt;(state.events());</span>
+<span class="fc" id="L171">        events.add(event);</span>
+<span class="fc" id="L172">        commit(&quot;Create draft &quot; + event.title(), state.withEvents(events));</span>
+<span class="fc" id="L173">        return event;</span>
     }
 
     public DraftEvent editDraft(String id, String title, List&lt;String&gt; inviteeIds, LocalDate startDate,
                                 LocalDate endDate, int durationMinutes, Set&lt;Feature&gt; requiredFeatures,
                                 int minimumAttendance) {
-<span class="fc" id="L122">        DraftEvent previous = event(id);</span>
-<span class="fc" id="L123">        DraftEvent replacement = new DraftEvent(previous.id(), title, inviteeIds,</span>
+<span class="fc" id="L179">        DraftEvent previous = event(id);</span>
+        // Once scheduled, the planning fields stay fixed in P2.
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        if (previous.status() != EventStatus.DRAFT) {</span>
+<span class="fc" id="L182">            throw new IllegalArgumentException(&quot;Only a draft can be edited; this event is &quot;</span>
+<span class="fc" id="L183">                    + previous.status() + &quot;.&quot;);</span>
+        }
+<span class="fc" id="L185">        DraftEvent replacement = new DraftEvent(previous.id(), title, inviteeIds,</span>
                 startDate, endDate, durationMinutes, requiredFeatures, minimumAttendance);
-<span class="fc" id="L125">        requireCurrentOrFuture(replacement.startDate(), &quot;Event window start date&quot;);</span>
-<span class="fc" id="L126">        List&lt;DraftEvent&gt; events = new ArrayList&lt;&gt;(state.events());</span>
-<span class="fc" id="L127">        events.set(events.indexOf(previous), replacement);</span>
-<span class="fc" id="L128">        state = new AppState(state.students(), state.rooms(), state.availability(), events);</span>
-<span class="fc" id="L129">        return replacement;</span>
+<span class="fc" id="L187">        requireCurrentOrFuture(replacement.startDate(), &quot;Event window start date&quot;);</span>
+<span class="fc" id="L188">        List&lt;DraftEvent&gt; events = new ArrayList&lt;&gt;(state.events());</span>
+<span class="fc" id="L189">        events.set(events.indexOf(previous), replacement);</span>
+<span class="fc" id="L190">        commit(&quot;Edit draft &quot; + replacement.title(), state.withEvents(events));</span>
+<span class="fc" id="L191">        return replacement;</span>
     }
 
+    // ---------------------------------------------------------------- scheduling (FR-04, FR-05)
+
+    /** The top five valid time and room combinations for a draft, with reasons (FR-04). Changes nothing. */
+    public SuggestionResult suggestions(String eventId) {
+<span class="fc" id="L198">        DraftEvent event = event(eventId);</span>
+<span class="fc" id="L199">        requireDraft(event);</span>
+<span class="fc" id="L200">        return engine.suggest(state, event);</span>
+    }
+
+    /**
+     * Books a suggestion. Choosing a suggestion does not reserve it, so every rule is checked again against the
+     * current state first. A stale or invalid choice is rejected and nothing changes (FR-05).
+     */
+    public DraftEvent confirmSuggestion(String eventId, String roomId, LocalDate date, LocalTime start) {
+<span class="fc" id="L208">        DraftEvent event = event(eventId);</span>
+<span class="fc" id="L209">        requireDraft(event);</span>
+<span class="fc" id="L210">        Candidate candidate = candidateFor(event, roomId, date, start);</span>
+<span class="fc" id="L211">        Room room = candidate.room();</span>
+<span class="fc" id="L212">        Optional&lt;String&gt; rejection = engine.rejection(state, event, candidate);</span>
+<span class="fc bfc" id="L213" title="All 2 branches covered.">        if (rejection.isPresent()) {</span>
+<span class="fc" id="L214">            throw new IllegalArgumentException(&quot;Suggestion is no longer valid: &quot; + rejection.get() + &quot;.&quot;);</span>
+        }
+<span class="fc" id="L216">        DraftEvent scheduled = event.scheduledAt(room.id(), date, start);</span>
+<span class="fc" id="L217">        commit(&quot;Schedule &quot; + event.title() + &quot; in &quot; + room.name() + &quot; on &quot; + date + &quot; &quot; + start,</span>
+<span class="fc" id="L218">                state.withEvents(replace(event, scheduled)));</span>
+<span class="fc" id="L219">        return scheduled;</span>
+    }
+
+    /**
+     * Cancels a scheduled event, freeing its room and its participants' time but keeping its record and
+     * responses. The caller must pass confirmed = true; declining the confirmation changes nothing.
+     */
+    public DraftEvent cancelEvent(String eventId, boolean confirmed) {
+<span class="fc" id="L227">        DraftEvent event = event(eventId);</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">        if (!event.isScheduled()) {</span>
+<span class="fc" id="L229">            throw new IllegalArgumentException(&quot;Only a scheduled event can be cancelled; this event is &quot;</span>
+<span class="fc" id="L230">                    + event.status() + &quot;.&quot;);</span>
+        }
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        if (!confirmed) {</span>
+<span class="fc" id="L233">            throw new IllegalArgumentException(&quot;Cancellation was not confirmed. Nothing was changed.&quot;);</span>
+        }
+<span class="fc" id="L235">        DraftEvent cancelled = event.cancelled();</span>
+<span class="fc" id="L236">        commit(&quot;Cancel &quot; + event.title(), state.withEvents(replace(event, cancelled)));</span>
+<span class="fc" id="L237">        return cancelled;</span>
+    }
+
+    // ---------------------------------------------------------------- responses (FR-06)
+
+    /**
+     * Records an invitee's response to a scheduled event. ACCEPTED needs availability for the whole time and
+     * no overlapping ACCEPTED event elsewhere. PENDING and DECLINED release any accepted commitment.
+     */
+    public DraftEvent recordResponse(String eventId, String studentId, AttendanceResponse response) {
+<span class="fc" id="L247">        DraftEvent event = event(eventId);</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">        if (response == null) {</span>
+<span class="fc" id="L249">            throw new IllegalArgumentException(&quot;Attendance response is required.&quot;);</span>
+        }
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (!event.isScheduled()) {</span>
+<span class="fc" id="L252">            throw new IllegalArgumentException(</span>
+<span class="fc" id="L253">                    &quot;Responses can only be recorded for a scheduled event; this event is &quot; + event.status() + &quot;.&quot;);</span>
+        }
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        if (!event.responses().containsKey(studentId)) {</span>
+<span class="fc" id="L256">            throw new IllegalArgumentException(&quot;That student is not invited to this event.&quot;);</span>
+        }
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        if (event.responses().get(studentId) == response) {</span>
+<span class="fc" id="L259">            return event; // nothing changes, so nothing enters the undo history</span>
+        }
+<span class="fc bfc" id="L261" title="All 4 branches covered.">        if (response == AttendanceResponse.ACCEPTED &amp;&amp; state.needsReplan(event)) {</span>
+            // A closed room blocks new acceptances. Existing responses stay as they are (CR-01).
+<span class="fc" id="L263">            throw new IllegalArgumentException(student(studentId).name() + &quot; cannot accept: &quot;</span>
+<span class="fc" id="L264">                    + room(event.roomId()).name() + &quot; is closed for part of this event. Reschedule or cancel it first.&quot;);</span>
+        }
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        if (response == AttendanceResponse.ACCEPTED) {</span>
+<span class="fc" id="L267">            Optional&lt;String&gt; reason = Eligibility.ineligibleReason(state, studentId, event.scheduledDate(),</span>
+<span class="fc" id="L268">                    event.startTime(), event.endTime(), event.id());</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">            if (reason.isPresent()) {</span>
+<span class="fc" id="L270">                throw new IllegalArgumentException(student(studentId).name() + &quot; cannot accept: &quot;</span>
+<span class="fc" id="L271">                        + reason.get() + &quot;.&quot;);</span>
+            }
+        }
+<span class="fc" id="L274">        DraftEvent updated = event.withResponse(studentId, response);</span>
+<span class="fc" id="L275">        commit(&quot;Record &quot; + response + &quot; for &quot; + student(studentId).name() + &quot; at &quot; + event.title(),</span>
+<span class="fc" id="L276">                state.withEvents(replace(event, updated)));</span>
+<span class="fc" id="L277">        return updated;</span>
+    }
+
+    /**
+     * Invitees who could attend a scheduled event right now. This is separate from their responses: a student
+     * can be eligible and still PENDING, and a response never changes eligibility.
+     */
+    public List&lt;Student&gt; eligibleStudents(String eventId) {
+<span class="fc" id="L285">        DraftEvent event = event(eventId);</span>
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        if (!event.isScheduled()) {</span>
+<span class="fc" id="L287">            throw new IllegalArgumentException(&quot;Eligible attendance is only shown for a scheduled event.&quot;);</span>
+        }
+<span class="fc" id="L289">        return event.inviteeIds().stream().filter(id -&gt; Eligibility.ineligibleReason(state, id,</span>
+<span class="fc" id="L290">                event.scheduledDate(), event.startTime(), event.endTime(), event.id()).isEmpty())</span>
+<span class="fc" id="L291">                .map(this::student).toList();</span>
+    }
+
+    // ---------------------------------------------------------------- room closures (FR-09, CR-01)
+
+    /** Closures ordered by date, then start time, then room. */
+    public List&lt;RoomClosure&gt; closures() {
+<span class="fc" id="L298">        return state.closures().stream().sorted(Comparator.comparing(RoomClosure::date)</span>
+<span class="fc" id="L299">                .thenComparing(RoomClosure::start).thenComparing(RoomClosure::end)</span>
+<span class="fc" id="L300">                .thenComparing(RoomClosure::roomId).thenComparing(RoomClosure::id)).toList();</span>
+    }
+
+    /**
+     * Records that a room cannot be used for a time. An exact duplicate is rejected. Closures that only
+     * overlap are allowed and act as one closed period. Existing reservations and responses are not
+     * touched: the affected events are flagged NEEDS_REPLAN until they are moved or cancelled.
+     */
+    public RoomClosure addClosure(String roomId, LocalDate date, LocalTime start, LocalTime end) {
+<span class="fc" id="L309">        Room room = room(roomId);</span>
+<span class="fc" id="L310">        RoomClosure closure = new RoomClosure(UUID.randomUUID().toString(), room.id(), date, start, end);</span>
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        if (state.closures().stream().anyMatch(closure::samePeriod)) {</span>
+<span class="fc" id="L312">            throw new IllegalArgumentException(room.name() + &quot; already has a closure on &quot; + date + &quot; &quot;</span>
+                    + start + &quot;-&quot; + end + &quot;.&quot;);
+        }
+<span class="fc" id="L315">        List&lt;RoomClosure&gt; closures = new ArrayList&lt;&gt;(state.closures());</span>
+<span class="fc" id="L316">        closures.add(closure);</span>
+<span class="fc" id="L317">        commit(&quot;Close &quot; + room.name() + &quot; on &quot; + date + &quot; &quot; + start + &quot;-&quot; + end, state.withClosures(closures));</span>
+<span class="fc" id="L318">        return closure;</span>
+    }
+
+    /** Removes one closure. An event stays flagged while any other closure still overlaps it. */
+    public RoomClosure removeClosure(String closureId) {
+<span class="fc" id="L323">        RoomClosure closure = state.closures().stream().filter(candidate -&gt; candidate.id().equals(closureId))</span>
+<span class="fc" id="L324">                .findFirst().orElseThrow(() -&gt; new IllegalArgumentException(&quot;Unknown closure ID: &quot; + closureId));</span>
+<span class="fc" id="L325">        List&lt;RoomClosure&gt; closures = new ArrayList&lt;&gt;(state.closures());</span>
+<span class="fc" id="L326">        closures.remove(closure);</span>
+<span class="fc" id="L327">        commit(&quot;Reopen &quot; + room(closure.roomId()).name() + &quot; on &quot; + closure.date() + &quot; &quot; + closure.start()</span>
+<span class="fc" id="L328">                + &quot;-&quot; + closure.end(), state.withClosures(closures));</span>
+<span class="fc" id="L329">        return closure;</span>
+    }
+
+    /** True when a scheduled event's room is closed for part of its time. Worked out from current closures. */
+    public boolean needsReplan(String eventId) {
+<span class="fc" id="L334">        return state.needsReplan(event(eventId));</span>
+    }
+
+    public List&lt;RoomClosure&gt; closuresAffecting(String eventId) {
+<span class="fc" id="L338">        return state.closuresAffecting(event(eventId));</span>
+    }
+
+    /** Scheduled events that overlap a closure, in the same order as the event list. */
+    public List&lt;DraftEvent&gt; eventsNeedingReplan() {
+<span class="fc" id="L343">        return listEvents(EventStatus.SCHEDULED, null).stream().filter(state::needsReplan).toList();</span>
+    }
+
+    // ---------------------------------------------------------------- replacement plans (FR-10, CR-02)
+
+    /**
+     * Other rooms and times for a scheduled event, using its original invitees, duration, features, minimum
+     * attendance and date window. The current room and time is left out. Only this event's own reservation
+     * and accepted commitments are ignored; every other conflict and every closure still applies.
+     */
+    public SuggestionResult replacementSuggestions(String eventId) {
+<span class="fc" id="L354">        DraftEvent event = event(eventId);</span>
+<span class="fc" id="L355">        requireScheduled(event, &quot;replanned&quot;);</span>
+<span class="fc" id="L356">        return engine.suggestReplacements(state, event);</span>
+    }
+
+    /** Shows what a move would do. Nothing changes, and an invalid proposal is rejected here too. */
+    public ReplacementPreview previewReplacement(String eventId, String roomId, LocalDate date, LocalTime start) {
+<span class="fc" id="L361">        DraftEvent event = event(eventId);</span>
+<span class="fc" id="L362">        requireScheduled(event, &quot;replanned&quot;);</span>
+<span class="fc" id="L363">        Candidate candidate = candidateFor(event, roomId, date, start);</span>
+        // the planner rejects the current room and time before any rule runs
+<span class="fc" id="L365">        ReplacementPreview preview = ReplacementPlanner.preview(state, event, candidate.room(), date, start);</span>
+<span class="fc" id="L366">        Optional&lt;String&gt; rejection = engine.rejection(state, event, candidate);</span>
+<span class="fc bfc" id="L367" title="All 2 branches covered.">        if (rejection.isPresent()) {</span>
+<span class="fc" id="L368">            throw new IllegalArgumentException(&quot;Replacement is not valid: &quot; + rejection.get() + &quot;.&quot;);</span>
+        }
+<span class="fc" id="L370">        return preview;</span>
+    }
+
+    /**
+     * Moves the event as previewed. The preview is worked out again first: if the proposal is no longer
+     * valid, or anything it showed has changed, the move is rejected and nothing changes. On success the
+     * reservation, the responses and the history entry change together as one undoable step.
+     */
+    public DraftEvent confirmReplacement(ReplacementPreview preview) {
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        if (preview == null) {</span>
+<span class="fc" id="L380">            throw new IllegalArgumentException(&quot;A replacement preview is required.&quot;);</span>
+        }
+<span class="fc" id="L382">        ReplacementPreview current = previewReplacement(preview.eventId(), preview.newRoom().id(),</span>
+<span class="fc" id="L383">                preview.newDate(), preview.newStart());</span>
+<span class="fc bfc" id="L384" title="All 2 branches covered.">        if (!current.equals(preview)) {</span>
+<span class="fc" id="L385">            throw new IllegalArgumentException(&quot;The preview is out of date because the plan, its responses or &quot;</span>
+                    + &quot;its attendance changed. Preview the replacement again. Nothing was changed.&quot;);
+        }
+<span class="fc" id="L388">        DraftEvent event = event(preview.eventId());</span>
+<span class="fc" id="L389">        DraftEvent moved = event.movedTo(preview.newRoom().id(), preview.newDate(), preview.newStart());</span>
+<span class="fc" id="L390">        List&lt;RescheduleRecord&gt; history = new ArrayList&lt;&gt;(state.reschedulingHistory());</span>
+<span class="fc" id="L391">        history.add(new RescheduleRecord(event.id(), event.roomId(), event.scheduledDate(), event.startTime(),</span>
+<span class="fc" id="L392">                event.endTime(), event.responses(), moved.roomId(), moved.scheduledDate(), moved.startTime(),</span>
+<span class="fc" id="L393">                moved.endTime()));</span>
+<span class="fc" id="L394">        commit(&quot;Reschedule &quot; + event.title() + &quot; to &quot; + preview.newRoom().name() + &quot; on &quot; + preview.newDate()</span>
+<span class="fc" id="L395">                + &quot; &quot; + preview.newStart(), state.withEventsAndHistory(replace(event, moved), history));</span>
+<span class="fc" id="L396">        return moved;</span>
+    }
+
+    /** The earlier plans of an event with the responses recorded at each move, oldest first. Read-only. */
+    public List&lt;RescheduleRecord&gt; reschedulingHistory(String eventId) {
+<span class="fc" id="L401">        return state.historyOf(event(eventId).id());</span>
+    }
+
+    // ---------------------------------------------------------------- listing and export (FR-07)
+
+    /** Events ordered by date, then start time, then title, optionally limited by status and date. */
+    public List&lt;DraftEvent&gt; listEvents(EventStatus status, LocalDate date) {
+<span class="fc" id="L408">        return state.events().stream()</span>
+<span class="fc bfc" id="L409" title="All 4 branches covered.">                .filter(event -&gt; status == null || event.status() == status)</span>
+<span class="fc bfc" id="L410" title="All 4 branches covered.">                .filter(event -&gt; date == null || (event.isScheduled()</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">                        ? event.scheduledDate().equals(date)</span>
+<span class="pc bpc" id="L412" title="1 of 4 branches missed.">                        : !date.isBefore(event.startDate()) &amp;&amp; !date.isAfter(event.endDate())))</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">                .sorted(Comparator.comparing((DraftEvent event) -&gt; event.isScheduled()</span>
+<span class="fc" id="L414">                                ? event.scheduledDate() : event.startDate())</span>
+<span class="fc bfc" id="L415" title="All 2 branches covered.">                        .thenComparing(event -&gt; event.isScheduled() ? event.startTime() : LocalTime.MIN)</span>
+<span class="fc" id="L416">                        .thenComparing(DraftEvent::title).thenComparing(DraftEvent::id))</span>
+<span class="fc" id="L417">                .toList();</span>
+    }
+
+    /** The roster as CSV text: header student_id,name,email,response. Exporting never enters undo history. */
+    public String rosterCsv(String eventId) {
+<span class="fc" id="L422">        return RosterCsv.format(event(eventId), state.students());</span>
+    }
+
+    // ---------------------------------------------------------------- undo and redo (FR-08)
+
+    public boolean canUndo() {
+<span class="fc" id="L428">        return history.canUndo();</span>
+    }
+
+    public boolean canRedo() {
+<span class="fc" id="L432">        return history.canRedo();</span>
+    }
+
+    /** Reverses the latest change, restoring the related data and reservations together. */
+    public String undo() {
+<span class="fc" id="L437">        String description = history.nextUndo()</span>
+<span class="fc" id="L438">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Nothing to undo.&quot;));</span>
+<span class="fc" id="L439">        state = history.undo();</span>
+<span class="fc" id="L440">        return description;</span>
+    }
+
+    public String redo() {
+<span class="fc" id="L444">        String description = history.nextRedo()</span>
+<span class="fc" id="L445">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Nothing to redo.&quot;));</span>
+<span class="fc" id="L446">        state = history.redo();</span>
+<span class="fc" id="L447">        return description;</span>
+    }
+
+    // ---------------------------------------------------------------- seed and save
+
     public void loadSeed(AppState seed) {
-<span class="fc bfc" id="L133" title="All 2 branches covered.">        if (!state.isEmpty()) {</span>
-<span class="fc" id="L134">            throw new IllegalArgumentException(&quot;Seed data can only be loaded into an empty application.&quot;);</span>
+<span class="fc bfc" id="L453" title="All 2 branches covered.">        if (!state.isEmpty()) {</span>
+<span class="fc" id="L454">            throw new IllegalArgumentException(&quot;Seed data can only be loaded into an empty application.&quot;);</span>
         }
-<span class="fc bfc" id="L136" title="All 2 branches covered.">        if (seed == null) {</span>
-<span class="fc" id="L137">            throw new IllegalArgumentException(&quot;Seed data is required.&quot;);</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">        if (seed == null) {</span>
+<span class="fc" id="L457">            throw new IllegalArgumentException(&quot;Seed data is required.&quot;);</span>
         }
-<span class="fc" id="L139">        state = seed;</span>
-<span class="fc" id="L140">    }</span>
+        // Loading seed data is not undoable, and old history must not be able to overwrite it later.
+<span class="fc" id="L460">        history.clear();</span>
+<span class="fc" id="L461">        state = seed;</span>
+<span class="fc" id="L462">    }</span>
 
     public void save() throws IOException {
-<span class="fc" id="L143">        storage.save(state);</span>
-<span class="fc" id="L144">    }</span>
+<span class="fc" id="L465">        storage.save(state);</span>
+<span class="fc" id="L466">    }</span>
+
+    /** Where the last save kept the original of a P2 file, if it had to migrate one. */
+    public Optional&lt;Path&gt; lastBackup() {
+<span class="fc" id="L470">        return storage.lastBackup();</span>
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private void commit(String description, AppState next) {
+<span class="fc" id="L476">        Command command = new StateChangeCommand(description, next);</span>
+<span class="fc" id="L477">        state = history.execute(command, state);</span>
+<span class="fc" id="L478">    }</span>
+
+    private List&lt;DraftEvent&gt; replace(DraftEvent previous, DraftEvent replacement) {
+<span class="fc" id="L481">        List&lt;DraftEvent&gt; events = new ArrayList&lt;&gt;(state.events());</span>
+<span class="fc" id="L482">        events.set(events.indexOf(previous), replacement);</span>
+<span class="fc" id="L483">        return events;</span>
+    }
+
+    // A proposed room and start time for an event, checked against its date window and opening hours.
+    private Candidate candidateFor(DraftEvent event, String roomId, LocalDate date, LocalTime start) {
+<span class="fc" id="L488">        Room room = room(roomId);</span>
+<span class="pc bpc" id="L489" title="1 of 4 branches missed.">        if (date == null || start == null) {</span>
+<span class="fc" id="L490">            throw new IllegalArgumentException(&quot;Suggestion date and start time are required.&quot;);</span>
+        }
+<span class="fc" id="L492">        LocalTime end = start.plusMinutes(event.durationMinutes());</span>
+<span class="pc bpc" id="L493" title="1 of 4 branches missed.">        boolean inWindow = !date.isBefore(event.startDate()) &amp;&amp; !date.isAfter(event.endDate());</span>
+<span class="fc bfc" id="L494" title="All 4 branches covered.">        boolean inHours = !start.isBefore(LocalTime.of(8, 0)) &amp;&amp; !end.isAfter(LocalTime.of(22, 0))</span>
+<span class="pc bpc" id="L495" title="1 of 4 branches missed.">                &amp;&amp; end.isAfter(start) &amp;&amp; start.getMinute() % 30 == 0;</span>
+<span class="fc bfc" id="L496" title="All 4 branches covered.">        if (!inWindow || !inHours) {</span>
+<span class="fc" id="L497">            throw new IllegalArgumentException(</span>
+                    &quot;Suggestion is not valid: it must be inside the date window and 08:00-22:00.&quot;);
+        }
+<span class="fc" id="L500">        return new Candidate(room, date, start, end);</span>
+    }
+
+    private void requireScheduled(DraftEvent event, String action) {
+<span class="fc bfc" id="L504" title="All 2 branches covered.">        if (!event.isScheduled()) {</span>
+<span class="fc" id="L505">            throw new IllegalArgumentException(&quot;Only a scheduled event can be &quot; + action + &quot;; this event is &quot;</span>
+<span class="fc" id="L506">                    + event.status() + &quot;.&quot;);</span>
+        }
+<span class="fc" id="L508">    }</span>
+
+    private void requireDraft(DraftEvent event) {
+<span class="fc bfc" id="L511" title="All 2 branches covered.">        if (event.status() == EventStatus.CANCELLED) {</span>
+<span class="fc" id="L512">            throw new IllegalArgumentException(&quot;Cancelled events cannot be scheduled again.&quot;);</span>
+        }
+<span class="fc bfc" id="L514" title="All 2 branches covered.">        if (event.status() != EventStatus.DRAFT) {</span>
+<span class="fc" id="L515">            throw new IllegalArgumentException(&quot;This event is already scheduled.&quot;);</span>
+        }
+<span class="fc" id="L517">    }</span>
 
     private void requireCurrentOrFuture(LocalDate date, String field) {
         // Check user edits here so saved records can still load after their dates pass.
-<span class="fc" id="L148">        LocalDate today = LocalDate.now(clock);</span>
-<span class="fc bfc" id="L149" title="All 2 branches covered.">        if (date.isBefore(today)) {</span>
-<span class="fc" id="L150">            throw new IllegalArgumentException(field + &quot; cannot be in the past. Choose today (&quot;</span>
+<span class="fc" id="L521">        LocalDate today = LocalDate.now(clock);</span>
+<span class="fc bfc" id="L522" title="All 2 branches covered.">        if (date.isBefore(today)) {</span>
+<span class="fc" id="L523">            throw new IllegalArgumentException(field + &quot; cannot be in the past. Choose today (&quot;</span>
                     + today + &quot;) or a future date.&quot;);
         }
-<span class="fc" id="L153">    }</span>
+<span class="fc" id="L526">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

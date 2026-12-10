@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CommandHistory.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.application.history</a> &gt; <span class="el_source">CommandHistory.java</span></div><h1>CommandHistory.java</h1><pre class="source lang-java linenums">package campusplan.application.history;
+
+import campusplan.domain.AppState;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.Optional;
+
+/**
+ * The undo and redo stacks for the current session (the Command pattern's invoker).
+ *
+ * &lt;p&gt;Only commands that executed successfully are recorded. Running a new command clears the redo stack.
+ * History is not saved, so it starts empty after a restart.
+ */
+<span class="fc" id="L15">public final class CommandHistory {</span>
+    /** The brief requires at least 20; older entries are dropped beyond this. */
+    public static final int CAPACITY = 50;
+
+<span class="fc" id="L19">    private final Deque&lt;Command&gt; undoStack = new ArrayDeque&lt;&gt;();</span>
+<span class="fc" id="L20">    private final Deque&lt;Command&gt; redoStack = new ArrayDeque&lt;&gt;();</span>
+
+    /** Runs a command against the current state. If it throws, nothing is recorded. */
+    public AppState execute(Command command, AppState current) {
+<span class="fc" id="L24">        AppState next = command.execute(current);</span>
+<span class="fc" id="L25">        undoStack.push(command);</span>
+<span class="fc bfc" id="L26" title="All 2 branches covered.">        if (undoStack.size() &gt; CAPACITY) {</span>
+<span class="fc" id="L27">            undoStack.removeLast();</span>
+        }
+<span class="fc" id="L29">        redoStack.clear();</span>
+<span class="fc" id="L30">        return next;</span>
+    }
+
+    public boolean canUndo() {
+<span class="fc bfc" id="L34" title="All 2 branches covered.">        return !undoStack.isEmpty();</span>
+    }
+
+    public boolean canRedo() {
+<span class="fc bfc" id="L38" title="All 2 branches covered.">        return !redoStack.isEmpty();</span>
+    }
+
+    public Optional&lt;String&gt; nextUndo() {
+<span class="fc" id="L42">        return Optional.ofNullable(undoStack.peek()).map(Command::description);</span>
+    }
+
+    public Optional&lt;String&gt; nextRedo() {
+<span class="fc" id="L46">        return Optional.ofNullable(redoStack.peek()).map(Command::description);</span>
+    }
+
+    /** The state before the most recent command. */
+    public AppState undo() {
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        if (undoStack.isEmpty()) {</span>
+<span class="fc" id="L52">            throw new IllegalStateException(&quot;Nothing to undo.&quot;);</span>
+        }
+<span class="fc" id="L54">        Command command = undoStack.pop();</span>
+<span class="fc" id="L55">        AppState previous = command.undo();</span>
+<span class="fc" id="L56">        redoStack.push(command);</span>
+<span class="fc" id="L57">        return previous;</span>
+    }
+
+    /** The state after the most recently undone command. */
+    public AppState redo() {
+<span class="fc bfc" id="L62" title="All 2 branches covered.">        if (redoStack.isEmpty()) {</span>
+<span class="fc" id="L63">            throw new IllegalStateException(&quot;Nothing to redo.&quot;);</span>
+        }
+<span class="fc" id="L65">        Command command = redoStack.pop();</span>
+<span class="fc" id="L66">        AppState next = command.redo();</span>
+<span class="fc" id="L67">        undoStack.push(command);</span>
+<span class="fc" id="L68">        return next;</span>
+    }
+
+    public void clear() {
+<span class="fc" id="L72">        undoStack.clear();</span>
+<span class="fc" id="L73">        redoStack.clear();</span>
+<span class="fc" id="L74">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

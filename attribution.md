@@ -28,11 +28,15 @@ p1: i needed a refresher on some of the things i wanted to do with the cli, so i
 
 p2: i needed a refresher on the stuff used for the cli, so I used ai overviews for this.
 
+p3: used ai overviews to clarify how to work with closures
+
 ### Divakar Gaba
 
 p1: i needed a refresher on validation, so i looked up questions on google and read the ai overviews while planning the student records.
 
 p2: i needed clarification on how to handle csv files properly and google overviews assisted by giving helpful information.
+
+p3: used ai overview to review on how I should work out the replacement preview and planner
 
 ### Selina Vuong
 
@@ -40,11 +44,15 @@ p1: i used google ai overviews to help me understand parts of the room catalogue
 
 p2: i used google ai for mostly the same stuff as p1, but also to help understand the new implementations needed for my p2.
 
+p3: I used google ai to help understand the new implementations needed for p3 and refresh on p1 and p2
+
 ### Saarim Ali
 
 p1: i had some questions about handling dates and times, so i used google ai overviews for guidance while working out the availability rules.
 
 p2: i needed to review different concepts to implement new changes to the availability stuff so I used google ai
+
+p3: I used google ai to review concepts to implement new changes to the availability and eligibility stuff
 
 ### Sardar Waheed
 
@@ -52,17 +60,23 @@ p1: i looked things up on google when i needed help understanding parts of the d
 
 p2: i reviewed some content to extend the draft events part. i used ai overviews for this
 
+p3: reviewed content to extent draft events part. used ai overviews
+
 ### Abdullah Warraich
 
 p1: i used google ai overviews for a refresher on json storage and to help me think through how the service and storage would fit together.
 
 p2: i needed a refresher on how to handle redoing and undoing in a project and how to make sure the proper information was stored to perform those actions so I used google ai
 
+p3: i used ai overviews to refresh myself on how undo/redo works 
+
 ### Raman Raut
 
 p1: i used google ai overviews to help me plan the layout of the sample data and figure out how to organize it for our app.
 
 p2: i used google ai to understand how to implement the fixtures to the app and implement certain concepts used in my work.
+
+p3: i used google ai to work out the migration testing
 
 ## Other sources and libraries
 

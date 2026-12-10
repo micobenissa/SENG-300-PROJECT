@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MinimumAttendanceRule.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.application.scheduling</a> &gt; <span class="el_source">MinimumAttendanceRule.java</span></div><h1>MinimumAttendanceRule.java</h1><pre class="source lang-java linenums">package campusplan.application.scheduling;
+
+import java.util.Optional;
+
+// making sure enough invitees are able to come at the proposed time
+<span class="fc" id="L6">public final class MinimumAttendanceRule implements CandidateRule {</span>
+    @Override
+    public String name() {
+<span class="fc" id="L9">        return &quot;minimum attendance&quot;; // name for logs</span>
+    }
+
+    @Override
+    public Kind kind() { // whether enough people can come, so considered to be an attendance issue
+<span class="fc" id="L14">        return Kind.ATTENDANCE;</span>
+    }
+
+    // compares invitees that can come to event's proposed time to the event's minimum attendance
+    @Override
+    public Optional&lt;String&gt; check(Candidate candidate, PlanningContext context) {
+<span class="fc" id="L20">        int eligible = context.attendance(candidate.date(), candidate.start(), candidate.end()).eligible().size(); // number of ppl that can come during this time</span>
+<span class="fc" id="L21">        int minimum = context.event().minimumAttendance();</span>
+<span class="fc bfc" id="L22" title="All 2 branches covered.">        if (eligible &lt; minimum) { // if too little people can come, returns both numbers to see how many invitees short we are</span>
+<span class="fc" id="L23">            return Optional.of(&quot;only &quot; + eligible + &quot; eligible, minimum is &quot; + minimum);</span>
+        }
+<span class="fc" id="L25">        return Optional.empty(); // returns room if enough people can come</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

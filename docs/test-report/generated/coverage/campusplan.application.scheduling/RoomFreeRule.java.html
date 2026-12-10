@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RoomFreeRule.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.application.scheduling</a> &gt; <span class="el_source">RoomFreeRule.java</span></div><h1>RoomFreeRule.java</h1><pre class="source lang-java linenums">package campusplan.application.scheduling;
+
+import campusplan.domain.DraftEvent;
+
+import java.util.Optional;
+
+// checking to make sure that the booking time is valid for the room, no overlapping time slots with other bookings.
+<span class="fc" id="L8">public final class RoomFreeRule implements CandidateRule {</span>
+    @Override
+    public String name() { // identifying name for logs
+<span class="fc" id="L11">        return &quot;room reservation&quot;;</span>
+    }
+
+    @Override
+    public Kind kind() { // falls under room issue (double booked room)
+<span class="fc" id="L16">        return Kind.ROOM;</span>
+    }
+
+    @Override // checks for other events that overlap with this room at the proposed time.
+    public Optional&lt;String&gt; check(Candidate candidate, PlanningContext context) {
+        // if there's an event that overlaps, names the room and the event that's hosting it so the booker knows who to talk to or if they should reschedule
+<span class="fc bfc" id="L22" title="All 2 branches covered.">        return context.state().events().stream().filter(other -&gt; !other.id().equals(context.event().id())).filter(other -&gt; candidate.room().id().equals(other.roomId())).filter(other -&gt; other.overlaps(candidate.date(), candidate.start(), candidate.end())).findFirst().map((DraftEvent other) -&gt; candidate.room().name() + &quot; is reserved by \&quot;&quot; + other.title() + &quot;\&quot;&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

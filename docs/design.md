@@ -2,7 +2,7 @@
 
 We split CampusPlan into the CLI, application service, domain classes and storage. The CLI collects input and shows results. The service and domain classes check the rules.
 
-The diagrams show our P2 code. The classes we still plan to add in P3 are labelled planned.
+The diagrams show our P3 code: the P2 baseline plus room closures, the versioned save format and replacement plans.
 
 ## Architecture
 
@@ -26,9 +26,11 @@ flowchart TB
 
 P2 adds scheduling (`SuggestionEngine` and its rules) and history (`CommandHistory`) inside the application layer. Calls still only go downward: the CLI calls the service, and the service calls the engine, history, domain and storage. The CLI does not check any rule. It only turns the service's results and errors into text. `JsonStorage` did not change for P2; the new event fields are saved and loaded through the same domain constructors. The one new persistence class, `CsvFiles`, writes text the service has already formatted.
 
+P3 keeps the same layers. Closures and the rescheduling history are new collections inside `AppState`. The closure check is one more `CandidateRule`. `ReplacementPlanner` works out what a move means for the participants, and the service turns a confirmed move into one command. `JsonStorage` gained a format version, migration of P1/P2 files and the backup before the first migrated save. Nothing in P3 made the CLI check a rule or made the domain depend on storage. The [change-impact analysis](change_impact.md) lists every file the two change requests touched.
+
 ## Whole-system class diagram
 
-`AppState` contains students, rooms, availability and events. `DraftEvent` keeps its P1 name and now covers the whole life of an event: it is a DRAFT, then SCHEDULED in a room, or CANCELLED. P3 will add closures and rescheduling history (labelled planned). Full operation signatures are in our [interface contracts](#interface-contracts).
+`AppState` contains students, rooms, availability and events. `DraftEvent` keeps its P1 name and now covers the whole life of an event: it is a DRAFT, then SCHEDULED in a room, or CANCELLED. P3 added `RoomClosure` and `RescheduleRecord` collections to the state. Full operation signatures are in our [interface contracts](#interface-contracts).
 
 ```mermaid
 classDiagram
@@ -50,12 +52,32 @@ classDiagram
         +recordResponse() DraftEvent
         +listEvents() List
         +rosterCsv(eventId) String
+        +addClosure() RoomClosure
+        +removeClosure(closureId) RoomClosure
+        +eventsNeedingReplan() List
+        +replacementSuggestions(eventId) SuggestionResult
+        +previewReplacement() ReplacementPreview
+        +confirmReplacement(preview) DraftEvent
+        +reschedulingHistory(eventId) List
         +undo() String
         +redo() String
         +save()
     }
+    class ReplacementPlanner {
+        +preview(state, event, room, date, start) ReplacementPreview
+    }
+    class ReplacementPreview {
+        +oldRoom
+        +newRoom
+        +eligible
+        +losingEligibility
+        +responsesToReset
+        +timeChanged() boolean
+    }
+    class RoomOpenRule
     class SuggestionEngine {
         +suggest(state, event) SuggestionResult
+        +suggestReplacements(state, event) SuggestionResult
         +rejection(state, event, candidate) Optional
     }
     class CandidateRule {
@@ -117,8 +139,11 @@ classDiagram
     }
     class JsonStorage {
         -path
+        +FORMAT_VERSION = 3
         +load() AppState
         +save(state)
+        +usesEarlierFormat() boolean
+        +lastBackup() Optional
     }
     class InMemoryStorage {
         -state
@@ -130,6 +155,12 @@ classDiagram
         +rooms
         +availability
         +events
+        +closures
+        +reschedulingHistory
+        +needsReplan(event) boolean
+        +closuresAffecting(event) List
+        +roomClosed() boolean
+        +historyOf(eventId) List
     }
     class Student {
         +id
@@ -167,20 +198,24 @@ classDiagram
         +scheduledAt() DraftEvent
         +cancelled() DraftEvent
         +withResponse() DraftEvent
+        +movedTo() DraftEvent
         +overlaps() boolean
     }
     class RoomClosure {
-        <<planned P3>>
-        roomId
-        date
-        start
-        end
+        +id
+        +roomId
+        +date
+        +start
+        +end
+        +overlaps() boolean
+        +samePeriod() boolean
     }
-    class RescheduleEntry {
-        <<planned P3>>
-        previous plan
-        previous responses
-        replacement plan
+    class RescheduleRecord {
+        +eventId
+        +old room, date, start, end
+        +oldResponses
+        +new room, date, start, end
+        +timeChanged() boolean
     }
     ConsoleApp --> CampusPlanService
     ConsoleApp ..> CsvFiles
@@ -212,8 +247,14 @@ classDiagram
     DraftEvent --> Student : inviteeIds
     DraftEvent ..> Room : roomId when SCHEDULED
     RoomClosure ..> Room : roomId
-    AppState ..> RoomClosure : planned P3 collection
-    DraftEvent ..> RescheduleEntry : planned P3 history
+    AppState "1" *-- "0..*" RoomClosure
+    AppState "1" *-- "0..*" RescheduleRecord
+    RescheduleRecord ..> DraftEvent : eventId
+    CandidateRule <|.. RoomOpenRule
+    RoomOpenRule ..> RoomClosure
+    CampusPlanService ..> ReplacementPlanner
+    ReplacementPlanner ..> ReplacementPreview
+    ReplacementPlanner ..> Eligibility
 ```
 
 Rooms also use the `Feature` enum: WHITEBOARD, PROJECTOR and ACCESSIBLE. `EventStatus` is DRAFT, SCHEDULED or CANCELLED and `AttendanceResponse` is PENDING, ACCEPTED or DECLINED.
@@ -230,23 +271,29 @@ The current/future-date policy is in the service, using an injected `Clock`. Put
 
 Every change goes through `CampusPlanService.commit`. It builds the complete replacement state first, so validation runs before anything is recorded. Only then is the change added to the undo history and installed as the current state.
 
+P3 adds two collections to `AppState`. Closures must refer to a known room and have unique IDs, and the same room, date, start and end cannot be recorded twice. Closures may overlap each other and may overlap an existing reservation: that is how an event becomes flagged, so the state must allow it. Each rescheduling-history entry must refer to a known event and known rooms. The NEEDS_REPLAN flag is not a field. `AppState.needsReplan(event)` works it out from the closures each time, which is why undo, closure removal, cancellation and a restart can never leave a stale flag ([ADR 004](#adr-004-derive-needs_replan-and-keep-rescheduling-history-in-the-state)).
+
+A move is built as one replacement state: the event with its new room and time (and reset or kept responses) plus the new history entry. `commit` then installs both together, so there is no moment when the reservation moved but the history did not.
+
 ## Persistence and errors
 
 `JsonStorage` reads/writes UTF-8 JSON and validates loaded data through the domain constructors. It rejects duplicate JSON properties, trailing content, null integer fields and fractional numbers for integer fields. Missing files return empty state; corrupt files report an `IOException` and remain unchanged.
 
 A save validates an existing file, writes a temporary file beside it, and uses atomic replacement. If replacement fails, the previous file stays intact and temporary output is cleaned up. The service keeps completed changes in memory. The CLI reports the failure and keeps its unsaved reminder.
 
+From P3 a saved file starts with `"version": 3` and includes `closures` and `reschedulingHistory`. A file with no version is a P1/P2 file. `JsonStorage` loads it unchanged, adds the two empty collections in memory and remembers nothing else: the file on disk is only rewritten by a save. That first save copies the original to `<file>.p2-backup` before the atomic replacement. If the copy fails the save stops and the original is untouched. An existing backup is never overwritten. A version other than 3 is rejected. A P2 file that breaks a domain rule fails to load with "migration from the earlier format failed" and stays as it was ([ADR 002](#p3-revision-for-cr-01)).
+
 `IllegalArgumentException` represents invalid input/references. `IOException` represents load/save failure. Startup stops for corrupt storage; recoverable menu errors return to the main menu. Viewing and failed forms do not mark a successful mutation.
 
 ## Design patterns
 
-We use two patterns in our own code. **Command** makes each user change undoable and redoable as one operation. **Strategy** turns each scheduling rule into a small object, so the engine can explain and count rejections and P3 can add a closure rule without changing the engine.
+We use two patterns in our own code. **Command** makes each user change undoable and redoable as one operation. **Strategy** turns each scheduling rule into a small object, so the engine can explain and count rejections. P3 added the closure rule (`RoomOpenRule`) as one more strategy without changing how the engine filters, counts or ranks.
 
 [ADR 003](#adr-003-command-for-undo-and-redo-and-strategy-rules-for-scheduling) explains the classes, tradeoffs, alternatives and tests for both patterns. The [pattern catalogue](pattern_catalogue.md) gives the source files and diagrams.
 
 ## Interface contracts
 
-The P1 and P2 signatures match `CampusPlanService` and `Storage`. The P3 signatures are still planned and define what those components will accept, return and reject, so we can work on them separately.
+The P1, P2 and P3 signatures match `CampusPlanService`, `ReplacementPlanner` and `Storage` as delivered.
 
 ### Shared rules
 
@@ -295,7 +342,7 @@ public interface Storage {
 
 We kept the class name `DraftEvent` instead of adding a separate `Event` class, so the P1 code and saved files still fit. It gained four optional fields: `roomId`, `scheduledDate`, `startTime` and `endTime`. They are present exactly when the status is SCHEDULED. A DRAFT or CANCELLED event has none, and cancelling clears them, which frees the room.
 
-The constructor checks the rest: the date is inside the event's window, times are within 08:00-22:00 on 30-minute boundaries, and the length equals the duration. A draft's responses must all be PENDING. Once scheduled, responses can change. A CANCELLED event keeps its record and responses. P3 will not add NEEDS_REPLAN as a status because it is derived from closures.
+The constructor checks the rest: the date is inside the event's window, times are within 08:00-22:00 on 30-minute boundaries, and the length equals the duration. A draft's responses must all be PENDING. Once scheduled, responses can change. A CANCELLED event keeps its record and responses. P3 did not add NEEDS_REPLAN as a status because it is derived from closures. P3 added `movedTo(room, date, start)`, which keeps the responses for a room-only move and resets them all to PENDING when the date or start time changes.
 
 ### P2 scheduling operations
 
@@ -322,17 +369,34 @@ Choosing a suggestion does not reserve it. Instead of a version counter, `confir
 
 `CommandHistory` keeps the latest 50 successful changes (the brief requires at least 20). A new successful change after an undo clears redo. A change that is rejected, a view, an export, a declined confirmation and a repeated response are not recorded. `loadSeed` clears the history. Saving after an undo writes the restored state. History is for the current session only and starts empty after a restart.
 
-### Planned P3 operations
+### P3 closure operations
 
-| Signature | Contract |
+| Signature | Result and validation contract |
 | --- | --- |
-| `RoomClosure addClosure(String roomId, LocalDate date, LocalTime start, LocalTime end)` | Validate the room and interval; reject an exact duplicate. Overlapping closures are allowed and act as their union. |
-| `void removeClosure(String closureId)` | Remove one known closure and recompute affected-event flags. |
-| `List<Event> affectedEvents()` | Scheduled plans intersecting a current closure, retaining their current reservations and responses. |
-| `ReplacementPreview previewReplacement(String eventId, Suggestion proposal)` | Read-only old/new plan, eligible students, students losing eligibility and responses that would reset. Ignore only this event's own current commitments while evaluating alternatives; exclude its identical plan. |
-| `Event confirmReplacement(ReplacementPreview preview)` | Revalidate and atomically replace plan/reservation plus history. Changed date/time resets every response to PENDING; a room-only change preserves responses. Failure changes nothing. |
+| `RoomClosure addClosure(String roomId, LocalDate date, LocalTime start, LocalTime end)` | The room must exist. The interval follows the availability rules: start before end, within 08:00-22:00, 30-minute boundaries. An exact duplicate for the room is rejected. An overlapping closure is accepted. Returns the closure with a generated ID. Existing events are not changed. One undoable step. |
+| `RoomClosure removeClosure(String closureId)` | Removes one known closure. An unknown ID is rejected. One undoable step. |
+| `List<RoomClosure> closures()` | Read-only, ordered by date, start, end, then room. |
+| `boolean needsReplan(String eventId)` | True when the event is SCHEDULED and a current closure of its room overlaps its time. Derived on every call. |
+| `List<RoomClosure> closuresAffecting(String eventId)` | The closures that cause the flag. Empty for drafts and cancelled events. |
+| `List<DraftEvent> eventsNeedingReplan()` | SCHEDULED events that are flagged, in event-list order. They keep their room, time and responses. |
 
-P3 storage adds an explicit format version, closures and rescheduling history. Load valid P2 data without manual changes, retain IDs/responses, and initialize new collections empty. Back up the original before the first migrated save. Migration errors must not overwrite it. Undo/redo restores the complete prior plan, responses and history; a restored plan may still need replanning under existing closures.
+Closures also change two P2 operations. `suggestions` and `confirmSuggestion` run `RoomOpenRule`, so a closed room is not offered and cannot be booked; the rejection is counted with the room constraints. `recordResponse` rejects ACCEPTED for a flagged event and names the closed room. DECLINED and PENDING are unaffected.
+
+### P3 replacement operations
+
+| Signature | Result and validation contract |
+| --- | --- |
+| `SuggestionResult replacementSuggestions(String eventId)` | Read-only. The event must be SCHEDULED. Same candidates, rules and ranking as `suggestions`, using the event's original invitees, duration, features, minimum attendance and date window. The current room and start time is skipped. The event's own reservation and its own ACCEPTED responses are ignored; every other reservation, acceptance and closure applies. When empty, the result carries the room and attendance rejection counts. |
+| `ReplacementPreview previewReplacement(String eventId, String roomId, LocalDate date, LocalTime start)` | Read-only. Rejects a draft or cancelled event, an unknown room, a time outside the window or opening hours, the current room and time, and any candidate the rules reject (with the first reason). Returns the old and new room and time, the invitees who can attend the new plan, the invitees who could attend the old plan but not the new one, and the non-PENDING responses that would reset (none when only the room changes). |
+| `DraftEvent confirmReplacement(ReplacementPreview preview)` | Works the preview out again from the current state. If the proposal is now invalid, or the fresh preview differs from the one given, it is rejected and nothing changes. Otherwise one commit replaces the event (`movedTo`) and appends a `RescheduleRecord` with the old room, time and responses. One undo restores all of it. |
+| `List<RescheduleRecord> reschedulingHistory(String eventId)` | Read-only, oldest first. The list and each entry's response map are unmodifiable. There is no operation that edits or removes an entry. |
+| `ReplacementPlanner.preview(AppState, DraftEvent, Room, LocalDate, LocalTime)` | Package-private helper used by the service. It only reads the state and builds the participant part of the preview. It rejects an unscheduled event and an unchanged plan. Room validity is checked by the rules, not here. |
+
+Cancelling a preview is simply not calling `confirmReplacement`, so it cannot change data. A plan restored by undo is flagged again if a closure still overlaps it, because the flag is derived.
+
+### P3 storage contract
+
+`Storage` gained one default method, `Optional<Path> lastBackup()`, which is empty for every storage except a `JsonStorage` whose last save migrated a P1/P2 file. `load()` still returns a complete valid state or throws. `JsonStorage.usesEarlierFormat()` lets `Main` tell the organizer before anything is written. `save()` either completes (after making the backup when one is needed) or throws with the previous file intact.
 
 ## Architecture decisions
 
@@ -372,7 +436,7 @@ The CLI can change its layout without changing the rules. Invalid edits leave ex
 
 #### Status
 
-Accepted and implemented in P1. Commit `40d35ac` adds the fractional-number regression fix.
+Accepted and implemented in P1. Commit `40d35ac` adds the fractional-number regression fix. **Revised in P3** for CR-01: see [P3 revision for CR-01](#p3-revision-for-cr-01) below.
 
 #### Context
 
@@ -408,6 +472,25 @@ Disabling general scalar coercion did not stop Jackson from converting `180.9` t
 
 `JsonStorageTest` checks UTF-8 round trips, IDs, invalid data, corrupt-file protection and simulated failed atomic replacement. `ConsoleAppTest` checks that a failed save leaves changes in memory. Independent packaged-JAR checks also forced a real Windows file-replacement failure and verified the previous file remained intact.
 
+#### P3 revision for CR-01
+
+**What changed in the request.** CR-01 adds closures and rescheduling history to the saved data, asks for a format version, and requires a valid P2 file to load without manual edits, keep its IDs and responses, be backed up before the first migrated save, and never be overwritten when migration fails.
+
+**Why the P1 decision was not enough.** In P1 and P2 the JSON was the `AppState` record written directly, and the P2 changelog recorded that `JsonStorage` did not change. That worked while new fields were optional. A P2 file has no `closures` or `reschedulingHistory`, and our state rejects missing collections, so the P2 loader could not read old files once the state grew. There was also no way to tell an old file from a damaged new one.
+
+| Option | Tradeoff |
+| --- | --- |
+| Make the new collections optional in `AppState` | No storage change, but a new-format file that lost its closures would load silently as "no closures". The domain would also carry a storage concern. |
+| A separate one-time converter tool | Keeps `JsonStorage` simple, but the brief wants the app to load a P2 file without manual steps. |
+| Rewrite the file as soon as it is loaded | Simple, but it changes a file the user only opened, and a failure at that point risks the original. |
+| Version field, migrate in memory on load, back up on the first save | More code in `JsonStorage` and one more failure path to test. The original is only ever copied, and only replaced by the same atomic step as before. |
+
+**Revised decision.** `JsonStorage` now reads the JSON as a tree first. No `version` field means a P1/P2 file: it adds empty `closures` and `reschedulingHistory` and builds the state through the same domain constructors, so every existing check still runs and IDs and responses are untouched. `version: 3` is read as it is and must contain both collections. Any other version is an error. Loading never writes. `save` checks whether the file on disk is still in the earlier format; if so it copies it to `<file>.p2-backup` (or the next free `-2`, `-3` name) before the atomic replacement, and stops if the copy fails. The rest of ADR 002 (temporary file, atomic replacement, no fallback write, errors instead of empty state) is unchanged.
+
+**Consequences.** `AppState` stays strict and knows nothing about versions. A P2 user loses nothing and gets a copy of their original. The backup needs disk space and one more file beside the data file, which the README explains. A future format change has a clear place to add a migration step: the version switch in `JsonStorage.read`.
+
+**Validation.** `MigrationTest` loads the unchanged `sample-data/p2-sample.json`, checks IDs, responses and empty new collections, checks the file is not modified by loading, compares the backup byte for byte, checks only one backup is made, that an existing backup is kept, that a failed backup or failed replacement leaves the original, that broken P2 files and unknown versions are rejected unchanged, and that P1 files still load. `ClosureRestartTest` saves closures, a moved event, responses and history from a migrated file and reads them back. `ClosureConsoleTest` checks the menu reports the backup path.
+
 ### ADR 003 Command for undo and redo and Strategy rules for scheduling
 
 #### Status
@@ -416,7 +499,7 @@ Accepted and implemented in P2. In P3 we will review it against the closure and 
 
 #### Context
 
-P2 must undo and redo complete operations, including the related reservation and responses. It must also decide which rooms and times are valid, and explain each rejection with counts that do not overlap. P3 will add closures and rescheduling without relaxing either requirement.
+P2 must undo and redo complete operations, including the related reservation and responses. It must also decide which rooms and times are valid, and explain each rejection with counts that do not overlap. P3 added closures and rescheduling without relaxing either requirement.
 
 #### Command for undo and redo
 
@@ -488,10 +571,49 @@ classDiagram
 
 The engine lists every 30-minute start in the date window and opening hours for every room. Each candidate runs through the ordered rules and stops at the first rejection. The room rules come first, so each rejected candidate is counted once, under the first rule it failed, and the room and attendance counts never overlap. Survivors are ranked by eligible count, date/time, unused seats and room ID. `confirmSuggestion` calls the same rules through `SuggestionEngine.rejection`, so the list and the confirmation cannot disagree.
 
-**Benefit:** each rule gives its own reason, can be tested alone, and P3 adds a `RoomClosedRule` to the list without changing the engine. **Cost:** a few small classes. **Simpler alternative:** one long method with an if-chain, which would mix the rules and make reasons and counts harder to keep apart. Ranking is a plain comparator because the order is fixed and not something we swap.
+**Benefit:** each rule gives its own reason, can be tested alone, and P3 added `RoomOpenRule` to the list without changing how the engine filters, counts or ranks. **Cost:** a few small classes. **Simpler alternative:** one long method with an if-chain, which would mix the rules and make reasons and counts harder to keep apart. Ranking is a plain comparator because the order is fixed and not something we swap.
 
 **Tests:** `SuggestionEngineTest` covers the section 3 examples (five of six eligible, minimum above the eligible count, a room too small, adjacent and overlapping reservations, a student already accepted elsewhere), the tie-break order, repeated searches, the top-five limit, non-overlapping rejection counts and the first failing rule. `SchedulingServiceTest` covers stale confirmation.
 
 #### Consequences and review
 
-Both patterns sit inside the application layer, so the CLI and storage changed very little. In P3 we will review this decision against the closure and rescheduling changes and record what changed.
+Both patterns sit inside the application layer, so the CLI and storage changed very little.
+
+**P3 review.** Both patterns held up under the two change requests.
+
+- *Strategy.* The closure check is `RoomOpenRule`, a fifth `CandidateRule` placed with the other room rules, so its rejections are counted as room constraints and never double-counted with attendance. The engine needed one addition that is not a rule: replacement plans must leave out the event's current room and time, so `suggestReplacements` passes a skip test into the same loop. We did not make this a rule because a skipped candidate is not a rejection and must not appear in the counts.
+- *Command.* A move changes the event, its responses and the history. Because `StateChangeCommand` stores whole states, the service builds one state with all three and commits it once. Undo and redo of a move, of adding a closure and of removing one needed no new command class. The cost noted in P2 (two full states per entry) is unchanged and still small for one organizer's data.
+
+`RoomOpenRuleTest`, `ClosureServiceTest` and `ReplacementServiceTest` cover the new rule and the undo and redo of each P3 change.
+
+### ADR 004 Derive NEEDS_REPLAN and keep rescheduling history in the state
+
+#### Status
+
+Accepted and implemented in P3 for CR-01 and CR-02.
+
+#### Context
+
+CR-01 needs every scheduled event that overlaps a closure to be flagged, to stay SCHEDULED, and to lose the flag when the last overlapping closure is removed. CR-02 needs the old plan and responses kept in a read-only history, undone and redone together with the move, and saved across restarts.
+
+#### Alternatives
+
+| Option | Tradeoff |
+| --- | --- |
+| A `NEEDS_REPLAN` status or a stored boolean on the event | Easy to display. But adding or removing a closure, undo, redo and loading a file would each have to update every affected event, and one missed path leaves a wrong flag. The brief also says the status stays SCHEDULED. |
+| Derive the flag from closures when it is needed | Nothing to keep in step. Costs a scan of the closures for each event shown, which is trivial at this size. |
+| Keep rescheduling history inside each event | The event record would grow and its equality would include its past. Every `DraftEvent` constructor and test would change. |
+| Keep history as a list of entries in `AppState` | One new collection. It is saved, validated and undone with everything else. Looking up one event's history is a filter. |
+| Keep history outside the state (a log file) | Would survive independently, but would not undo with the move and would need its own failure handling. |
+
+#### Decision
+
+The flag is derived: `AppState.needsReplan(event)` is true when the event is scheduled and any closure of its room overlaps its half-open interval. Closures and `RescheduleRecord` entries are two lists in `AppState`. A history entry holds the event ID, the old room, date, start, end and responses, and the new room, date, start and end. Entries are only appended, by `confirmReplacement`.
+
+#### Consequences
+
+Undoing a move restores the old plan and removes the history entry in the same step, and the restored plan is flagged again if the closure is still there, with no extra code. Overlapping closures act as their union because any one of them is enough to flag an event or reject a candidate. The save format had to change, which led to the ADR 002 revision. Displaying the flag costs a lookup per event; `SuggestionPerformanceTest` still passes its two-second limit with the closure rule in the engine.
+
+#### Validation
+
+`ClosureStateTest` covers the flag at the interval edges, in another room, for drafts and cancelled events, the union of overlapping closures and the reference checks. `ClosureServiceTest` covers the flag clearing only with the last overlapping closure and after cancellation. `ReplacementServiceTest` covers history order, read-only access, and undo and redo restoring plan, responses and history together. `ClosureRestartTest` covers the flag after a restart.

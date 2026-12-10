@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SuggestionEngine.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.application.scheduling</a> &gt; <span class="el_source">SuggestionEngine.java</span></div><h1>SuggestionEngine.java</h1><pre class="source lang-java linenums">package campusplan.application.scheduling;
+
+import campusplan.domain.AppState;
+import campusplan.domain.DraftEvent;
+import campusplan.domain.Room;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Predicate;
+
+// comes up with possible times and rooms for an event, throws out the ones that don't work, ranks what's left (FR-04).
+public final class SuggestionEngine {
+    // candidate rooms are every 30 min start in event's date window and room's opening hours. then we iterate through CandidateRules
+    // ranked (first to last) by eligible count, date + time, unused seats (room capacity - # of invitees), room ID.
+
+    public static final int MAX_SUGGESTIONS = 5; // most suggestions a search will return
+<span class="fc" id="L23">    private static final LocalTime OPENS = LocalTime.of(8, 0); // earliest an event can start</span>
+<span class="fc" id="L24">    private static final LocalTime CLOSES = LocalTime.of(22, 0); // latest an event can end</span>
+
+    private final List&lt;CandidateRule&gt; rules; //the rules to apply
+
+    // engine based on rules to apply and the order they should be run
+<span class="fc" id="L29">    public SuggestionEngine(List&lt;CandidateRule&gt; rules) {</span>
+<span class="fc" id="L30">        this.rules = List.copyOf(rules); // copy to ensure that changes don't affect engine</span>
+<span class="fc" id="L31">    }</span>
+
+    // builds engine based on standard set of rules (room rules come before attendance rules)
+    public static SuggestionEngine standard() {
+<span class="fc" id="L35">        return new SuggestionEngine(List.of(new RoomCapacityRule(), new RoomFeaturesRule(),</span>
+                new RoomFreeRule(), new RoomOpenRule(), new MinimumAttendanceRule()));
+    }
+
+    /**
+     * Looks for the best rooms and times for an event.
+     * A normal search doesn't skip anything, so it passes a test that is always false.
+     *
+     * @param state the current app state
+     * @param event the event being planned
+     * @return the top suggestions and the rejection counts
+     */
+    public SuggestionResult suggest(AppState state, DraftEvent event) {
+<span class="fc" id="L48">        return suggest(state, event, candidate -&gt; false);</span>
+    }
+
+    /**
+     * Looks for other rooms and times for an event that is already scheduled (CR-02),
+     * for example when its room gets closed.
+     *
+     * @param state the current app state
+     * @param event the scheduled event to find a new plan for
+     * @return other rooms and times, ranked the same way as normal suggestions
+     * @throws IllegalArgumentException if the event isn't scheduled yet
+     */
+    public SuggestionResult suggestReplacements(AppState state, DraftEvent event) {
+        // only a scheduled event has a current room and time to move away from
+<span class="fc bfc" id="L62" title="All 2 branches covered.">        if (!event.isScheduled()) {</span>
+<span class="fc" id="L63">            throw new IllegalArgumentException(&quot;Only a scheduled event can be replanned.&quot;);</span>
+        }
+        // skip the candidate that matches the current room, date and start time
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        return suggest(state, event, candidate -&gt; candidate.room().id().equals(event.roomId())</span>
+<span class="pc bpc" id="L67" title="1 of 4 branches missed.">                &amp;&amp; candidate.date().equals(event.scheduledDate()) &amp;&amp; candidate.start().equals(event.startTime()));</span>
+    }
+
+    /**
+     * The search. Both suggest and suggestReplacements use this so the rules,
+     * counting and ranking are only written once.
+     *
+     * @param state the current app state
+     * @param event the event being planned
+     * @param skipped returns true for a candidate that should be left out completely
+     * (used to leave out the plan an event already has)
+     * @return the top suggestions and the rejection counts
+     */
+    private SuggestionResult suggest(AppState state, DraftEvent event, Predicate&lt;Candidate&gt; skipped) {
+<span class="fc" id="L81">        PlanningContext context = new PlanningContext(state, event);</span>
+
+        // start all rules at 0 so we list all the rules (including the ones that don't reject anything)
+<span class="fc" id="L84">        Map&lt;String, Integer&gt; byRule = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L85">        rules.forEach(rule -&gt; byRule.put(rule.name(), 0));</span>
+
+        // initializing variables
+<span class="fc" id="L88">        int considered = 0;</span>
+<span class="fc" id="L89">        int room = 0;</span>
+<span class="fc" id="L90">        int attendance = 0;</span>
+<span class="fc" id="L91">        List&lt;Suggestion&gt; valid = new ArrayList&lt;&gt;();</span>
+
+        // going through each room, every day in the event window, and every possible start time
+<span class="fc bfc" id="L94" title="All 2 branches covered.">        for (Room candidateRoom : state.rooms()) {</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">            for (LocalDate date = event.startDate(); !date.isAfter(event.endDate()); date = date.plusDays(1)) {</span>
+                // stop offering start times once event begins to run past the closing time
+<span class="fc bfc" id="L97" title="All 2 branches covered.">                for (LocalTime start = OPENS; !start.plusMinutes(event.durationMinutes()).isAfter(CLOSES); start = start.plusMinutes(30)) {</span>
+<span class="fc" id="L98">                    Candidate candidate = new Candidate(candidateRoom, date, start, start.plusMinutes(event.durationMinutes()));</span>
+                    // leave out the candidate completely,
+                    // because the plan the event already has isn't a real alternative
+<span class="fc bfc" id="L101" title="All 2 branches covered.">                    if (skipped.test(candidate)) {</span>
+<span class="fc" id="L102">                        continue;</span>
+                    }
+<span class="fc" id="L104">                    considered++;</span>
+
+                    // find first rule (if any) that rejects the candidate
+<span class="fc" id="L107">                    CandidateRule failed = firstFailure(candidate, context).map(Failure::rule).orElse(null);</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">                    if (failed == null) { // if null, that means it passed every rule so it could work</span>
+<span class="fc" id="L109">                        valid.add(suggestion(candidate, context));</span>
+                    } else {
+<span class="fc" id="L111">                        byRule.merge(failed.name(), 1, Integer::sum); // keeping track of rejection (count, rule, category)</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">                        if (failed.kind() == CandidateRule.Kind.ROOM) {</span>
+<span class="fc" id="L113">                            room++;</span>
+                        } else {
+<span class="fc" id="L115">                            attendance++;</span>
+                        }
+                    }
+                }
+            }
+<span class="fc" id="L120">        }</span>
+        // best first, then keep only top few
+<span class="fc" id="L122">        valid.sort(RANKING);</span>
+<span class="fc" id="L123">        return new SuggestionResult(List.copyOf(valid.subList(0, Math.min(MAX_SUGGESTIONS, valid.size()))),</span>
+<span class="fc" id="L124">                considered, room, attendance, Map.copyOf(byRule));</span>
+    }
+
+    // checking one specific candidate and says why its rejected if it is
+    public Optional&lt;String&gt; rejection(AppState state, DraftEvent event, Candidate candidate) {
+<span class="fc" id="L129">        return firstFailure(candidate, new PlanningContext(state, event)).map(Failure::reason);</span>
+    }
+
+    // runs a candidate through the rules (in order) and stops at first one that rejects
+    private Optional&lt;Failure&gt; firstFailure(Candidate candidate, PlanningContext context) {
+<span class="fc bfc" id="L134" title="All 2 branches covered.">        for (CandidateRule rule : rules) {</span>
+<span class="fc" id="L135">            Optional&lt;String&gt; reason = rule.check(candidate, context);</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">            if (reason.isPresent()) {</span>
+<span class="fc" id="L137">                return Optional.of(new Failure(rule, reason.get()));</span>
+            }
+<span class="fc" id="L139">        }</span>
+<span class="fc" id="L140">        return Optional.empty();</span>
+    }
+
+    // turns valid candidate into a full suggestion with more details (who can/can't come)
+    private Suggestion suggestion(Candidate candidate, PlanningContext context) {
+<span class="fc" id="L145">        PlanningContext.Attendance attendance = context.attendance(candidate.date(), candidate.start(), candidate.end());</span>
+<span class="fc" id="L146">        int invitees = context.event().inviteeIds().size();</span>
+<span class="fc" id="L147">        return new Suggestion(candidate, attendance.eligible(), attendance.ineligible(), invitees, candidate.room().capacity() - invitees);</span>
+    }
+
+    // rule that rejected a candidate with an explanation
+<span class="fc" id="L151">    private record Failure(CandidateRule rule, String reason) { }</span>
+
+    // ranking order for suggestions, with each step only mattering if the step before is a tie.
+    // room id at the end guarantees order is always the same
+<span class="fc" id="L155">    private static final Comparator&lt;Suggestion&gt; RANKING = Comparator</span>
+<span class="fc" id="L156">            .comparingInt(Suggestion::eligibleCount).reversed()</span>
+<span class="fc" id="L157">            .thenComparing((Suggestion s) -&gt; s.candidate().date())</span>
+<span class="fc" id="L158">            .thenComparing(s -&gt; s.candidate().start())</span>
+<span class="fc" id="L159">            .thenComparingInt(Suggestion::unusedSeats)</span>
+<span class="fc" id="L160">            .thenComparing(s -&gt; s.candidate().room().id());</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

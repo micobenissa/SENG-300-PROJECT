@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReplacementPreview.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.application</a> &gt; <span class="el_source">ReplacementPreview.java</span></div><h1>ReplacementPreview.java</h1><pre class="source lang-java linenums">package campusplan.application;
+
+import campusplan.domain.AttendanceResponse;
+import campusplan.domain.Room;
+import campusplan.domain.Student;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+
+/**
+ * What moving a scheduled event to another room or time would do, shown before the organizer confirms (CR-02).
+ *
+ * A preview changes nothing. Confirming it works the preview out again from the current state and
+ * only goes ahead when the two match, so a preview that has gone out of date is rejected.
+ *
+ * @param eligible invitees who can attend the proposed plan
+ * @param losingEligibility invitees who can attend the current plan but not the proposed one
+ * @param responsesToReset responses that would go back to PENDING; empty for a room-only change
+ */
+public record ReplacementPreview(String eventId, String title,
+                                 Room oldRoom, LocalDate oldDate, LocalTime oldStart, LocalTime oldEnd,
+                                 Room newRoom, LocalDate newDate, LocalTime newStart, LocalTime newEnd,
+                                 List&lt;Student&gt; eligible, List&lt;Student&gt; losingEligibility,
+                                 List&lt;ResetResponse&gt; responsesToReset) {
+<span class="fc" id="L26">    public ReplacementPreview {</span>
+<span class="fc" id="L27">        eligible = List.copyOf(eligible);</span>
+<span class="fc" id="L28">        losingEligibility = List.copyOf(losingEligibility);</span>
+<span class="fc" id="L29">        responsesToReset = List.copyOf(responsesToReset);</span>
+<span class="fc" id="L30">    }</span>
+
+    /** True when the date or start time changes. Only then are responses reset. */
+    public boolean timeChanged() {
+<span class="pc bpc" id="L34" title="1 of 4 branches missed.">        return !oldDate.equals(newDate) || !oldStart.equals(newStart);</span>
+    }
+
+    /** One invitee whose recorded response would be replaced by PENDING. */
+<span class="fc" id="L38">    public record ResetResponse(Student student, AttendanceResponse response) { }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
