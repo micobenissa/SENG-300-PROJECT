@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ConsoleApp.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.cli</a> &gt; <span class="el_source">ConsoleApp.java</span></div><h1>ConsoleApp.java</h1><pre class="source lang-java linenums">package campusplan.cli;
 
 import campusplan.application.CampusPlanService;
+import campusplan.application.ReplacementPreview;
+import campusplan.application.scheduling.Suggestion;
+import campusplan.application.scheduling.SuggestionResult;
+import campusplan.domain.AttendanceResponse;
 import campusplan.domain.Availability;
 import campusplan.domain.DraftEvent;
+import campusplan.domain.EventStatus;
 import campusplan.domain.Feature;
+import campusplan.domain.RescheduleRecord;
+import campusplan.domain.Room;
+import campusplan.domain.RoomClosure;
 import campusplan.domain.Student;
+import campusplan.persistence.CsvFiles;
 import campusplan.persistence.Storage;
 
 import java.io.BufferedReader;
@@ -12,9 +21,11 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Reader;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -32,506 +43,952 @@ public final class ConsoleApp {
     // this stays true until the current changes have actually been saved
     private boolean dirty;
 
-<span class="fc" id="L35">    public ConsoleApp(CampusPlanService service, Storage seed, Reader input, PrintWriter out) {</span>
-<span class="fc" id="L36">        this.service = service;</span>
-<span class="fc" id="L37">        this.seed = seed;</span>
+<span class="fc" id="L46">    public ConsoleApp(CampusPlanService service, Storage seed, Reader input, PrintWriter out) {</span>
+<span class="fc" id="L47">        this.service = service;</span>
+<span class="fc" id="L48">        this.seed = seed;</span>
         // every menu reads from the same input, including the tests
-<span class="fc" id="L39">        this.input = new BufferedReader(input);</span>
-<span class="fc" id="L40">        this.out = out;</span>
-<span class="fc" id="L41">    }</span>
+<span class="fc" id="L50">        this.input = new BufferedReader(input);</span>
+<span class="fc" id="L51">        this.out = out;</span>
+<span class="fc" id="L52">    }</span>
 
     public void run() throws IOException {
-<span class="fc" id="L44">        boolean running = true;</span>
+<span class="fc" id="L55">        boolean running = true;</span>
         // each action returns here, so a bad entry does not end the app
-<span class="fc bfc" id="L46" title="All 2 branches covered.">        while (running) {</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        while (running) {</span>
             try {
-<span class="fc" id="L48">                printMainMenu();</span>
-<span class="fc bfc" id="L49" title="All 8 branches covered.">                switch (read(&quot;Choice&quot;)) {</span>
-<span class="fc" id="L50">                    case &quot;1&quot; -&gt; students();</span>
-<span class="fc" id="L51">                    case &quot;2&quot; -&gt; rooms();</span>
-<span class="fc" id="L52">                    case &quot;3&quot; -&gt; availability();</span>
-<span class="fc" id="L53">                    case &quot;4&quot; -&gt; drafts();</span>
-<span class="fc" id="L54">                    case &quot;5&quot; -&gt; loadSampleData();</span>
-<span class="fc" id="L55">                    case &quot;6&quot; -&gt; save();</span>
+<span class="fc" id="L59">                printMainMenu();</span>
+<span class="fc bfc" id="L60" title="All 11 branches covered.">                switch (read(&quot;Choice&quot;)) {</span>
+<span class="fc" id="L61">                    case &quot;1&quot; -&gt; students();</span>
+<span class="fc" id="L62">                    case &quot;2&quot; -&gt; rooms();</span>
+<span class="fc" id="L63">                    case &quot;3&quot; -&gt; availability();</span>
+<span class="fc" id="L64">                    case &quot;4&quot; -&gt; drafts();</span>
+<span class="fc" id="L65">                    case &quot;5&quot; -&gt; loadSampleData();</span>
+<span class="fc" id="L66">                    case &quot;6&quot; -&gt; save();</span>
+<span class="fc" id="L67">                    case &quot;7&quot; -&gt; scheduling(); // open the scheduling menu</span>
+<span class="fc" id="L68">                    case &quot;8&quot; -&gt; undo(); // go back one change</span>
+<span class="fc" id="L69">                    case &quot;9&quot; -&gt; redo(); // put the last undone change back</span>
                     // exit can return true when the user cancels the exit prompt
-<span class="fc" id="L57">                    case &quot;0&quot; -&gt; running = exit();</span>
-<span class="fc" id="L58">                    default -&gt; out.println(&quot;Choose a listed option.&quot;);</span>
+<span class="fc" id="L71">                    case &quot;0&quot; -&gt; running = exit();</span>
+<span class="fc" id="L72">                    default -&gt; out.println(&quot;Choose a listed option.&quot;);</span>
                 }
-<span class="fc" id="L60">            } catch (EOFException end) {</span>
-<span class="fc" id="L61">                out.println(&quot;\nInput ended.&quot;);</span>
+<span class="fc" id="L74">            } catch (EOFException end) {</span>
+<span class="fc" id="L75">                out.println(&quot;\nInput ended.&quot;);</span>
                 // input can end halfway through a form, so only save completed changes
-<span class="fc bfc" id="L63" title="All 2 branches covered.">                if (dirty) {</span>
-<span class="fc" id="L64">                    out.println(&quot;Saving pending changes before closing.&quot;);</span>
+<span class="fc bfc" id="L77" title="All 2 branches covered.">                if (dirty) {</span>
+<span class="fc" id="L78">                    out.println(&quot;Saving pending changes before closing.&quot;);</span>
                     try {
-<span class="fc" id="L66">                        save();</span>
-<span class="nc" id="L67">                    } catch (IOException error) {</span>
+<span class="fc" id="L80">                        save();</span>
+<span class="nc" id="L81">                    } catch (IOException error) {</span>
                         // there is no more input to retry with, so report the failed save
-<span class="nc" id="L69">                        out.println(&quot;Pending changes could not be saved: &quot; + error.getMessage());</span>
-<span class="nc" id="L70">                        out.flush();</span>
-<span class="nc" id="L71">                        throw error;</span>
-<span class="fc" id="L72">                    }</span>
+<span class="nc" id="L83">                        out.println(&quot;Pending changes could not be saved: &quot; + error.getMessage());</span>
+<span class="nc" id="L84">                        out.flush();</span>
+<span class="nc" id="L85">                        throw error;</span>
+<span class="fc" id="L86">                    }</span>
                 }
-<span class="fc" id="L74">                running = false;</span>
-<span class="fc" id="L75">            } catch (IllegalArgumentException error) {</span>
+<span class="fc" id="L88">                running = false;</span>
+<span class="fc" id="L89">            } catch (IllegalArgumentException error) {</span>
                 // show validation errors and let the next menu choice try again
-<span class="fc" id="L77">                out.println(&quot;\n  Error: &quot; + error.getMessage());</span>
-<span class="fc" id="L78">            } catch (IOException error) {</span>
+<span class="fc" id="L91">                out.println(&quot;\n  Error: &quot; + error.getMessage());</span>
+<span class="fc" id="L92">            } catch (IOException error) {</span>
                 // keep the app open so saving can be tried again
-<span class="fc" id="L80">                out.println(&quot;\n  Storage error: &quot; + error.getMessage());</span>
-<span class="fc" id="L81">                out.println(&quot;  Changes are still in memory. Try Save again or make a backup before restarting.&quot;);</span>
-<span class="fc" id="L82">            }</span>
+<span class="fc" id="L94">                out.println(&quot;\n  Storage error: &quot; + error.getMessage());</span>
+<span class="fc" id="L95">                out.println(&quot;  Changes are still in memory. Try Save again or make a backup before restarting.&quot;);</span>
+<span class="fc" id="L96">            }</span>
         }
         // flush the last message before returning control to the terminal
-<span class="fc" id="L85">        out.println(&quot;CampusPlan closed.&quot;);</span>
-<span class="fc" id="L86">        out.flush();</span>
-<span class="fc" id="L87">    }</span>
+<span class="fc" id="L99">        out.println(&quot;CampusPlan closed.&quot;);</span>
+<span class="fc" id="L100">        out.flush();</span>
+<span class="fc" id="L101">    }</span>
 
     private void printMainMenu() {
-<span class="fc" id="L90">        heading(&quot;CampusPlan | P1&quot;);</span>
-<span class="fc" id="L91">        var state = service.state();</span>
-<span class="fc" id="L92">        boxRow(String.format(&quot;%d students  /  %d rooms  /  %d drafts&quot;, state.students().size(),</span>
-<span class="fc" id="L93">                state.rooms().size(), state.events().size()));</span>
-<span class="fc bfc" id="L94" title="All 2 branches covered.">        boxRow(&quot;Status: &quot; + (dirty ? &quot;Unsaved changes&quot; : &quot;No pending changes&quot;));</span>
-<span class="fc bfc" id="L95" title="All 2 branches covered.">        if (state.isEmpty()) {</span>
-<span class="fc" id="L96">            boxRow(&quot;No saved records. Select [5] to load sample data.&quot;);</span>
+<span class="fc" id="L104">        heading(&quot;CampusPlan | P3&quot;);</span>
+<span class="fc" id="L105">        var state = service.state();</span>
+        // count all events here, including cancelled ones
+<span class="fc" id="L107">        boxRow(String.format(&quot;%d students  /  %d rooms  /  %d events&quot;, state.students().size(),</span>
+<span class="fc" id="L108">                state.rooms().size(), state.events().size()));</span>
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        boxRow(&quot;Status: &quot; + (dirty ? &quot;Unsaved changes&quot; : &quot;No pending changes&quot;));</span>
+        // count the scheduled events whose room is closed during their time
+<span class="fc" id="L111">        int flagged = service.eventsNeedingReplan().size();</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        if (flagged &gt; 0) {</span>
+            // keep this on the first screen so a closure is not missed
+<span class="pc bpc" id="L114" title="1 of 2 branches missed.">            String count = flagged == 1 ? &quot; event overlaps&quot; : &quot; events overlap&quot;;</span>
+<span class="fc" id="L115">            boxRow(&quot;NEEDS_REPLAN: &quot; + flagged + count + &quot; a room closure. See [7].&quot;);</span>
         }
-<span class="fc" id="L98">        menuSection(&quot;WORKSPACE&quot;);</span>
-<span class="fc" id="L99">        option(&quot;1&quot;, &quot;Students&quot;, &quot;Create, edit and search&quot;);</span>
-<span class="fc" id="L100">        option(&quot;2&quot;, &quot;Rooms&quot;, &quot;Browse and filter&quot;);</span>
-<span class="fc" id="L101">        option(&quot;3&quot;, &quot;Availability&quot;, &quot;View and update times&quot;);</span>
-<span class="fc" id="L102">        option(&quot;4&quot;, &quot;Draft events&quot;, &quot;Create and edit plans&quot;);</span>
-<span class="fc" id="L103">        menuSection(&quot;DATA&quot;);</span>
-<span class="fc" id="L104">        option(&quot;5&quot;, &quot;Load sample data&quot;);</span>
-<span class="fc" id="L105">        option(&quot;6&quot;, &quot;Save changes&quot;);</span>
-<span class="fc" id="L106">        border();</span>
-<span class="fc" id="L107">        option(&quot;0&quot;, &quot;Exit&quot;);</span>
-<span class="fc" id="L108">        border();</span>
-<span class="fc" id="L109">    }</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        if (state.isEmpty()) {</span>
+<span class="fc" id="L118">            boxRow(&quot;No saved records. Select [5] to load sample data.&quot;);</span>
+        }
+<span class="fc" id="L120">        menuSection(&quot;WORKSPACE&quot;);</span>
+<span class="fc" id="L121">        option(&quot;1&quot;, &quot;Students&quot;, &quot;Create, edit and search&quot;);</span>
+<span class="fc" id="L122">        option(&quot;2&quot;, &quot;Rooms&quot;, &quot;Browse and filter&quot;);</span>
+<span class="fc" id="L123">        option(&quot;3&quot;, &quot;Availability&quot;, &quot;View and update times&quot;);</span>
+<span class="fc" id="L124">        option(&quot;4&quot;, &quot;Draft events&quot;, &quot;Create and edit plans&quot;);</span>
+<span class="fc" id="L125">        menuSection(&quot;SCHEDULING&quot;);</span>
+<span class="fc" id="L126">        option(&quot;7&quot;, &quot;Scheduling&quot;, &quot;Suggestions, closures, replans&quot;);</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        option(&quot;8&quot;, &quot;Undo&quot;, service.canUndo() ? &quot;Reverse the last change&quot; : &quot;Nothing to undo&quot;);</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        option(&quot;9&quot;, &quot;Redo&quot;, service.canRedo() ? &quot;Reapply the undone change&quot; : &quot;Nothing to redo&quot;);</span>
+<span class="fc" id="L129">        menuSection(&quot;DATA&quot;);</span>
+<span class="fc" id="L130">        option(&quot;5&quot;, &quot;Load sample data&quot;);</span>
+<span class="fc" id="L131">        option(&quot;6&quot;, &quot;Save changes&quot;);</span>
+<span class="fc" id="L132">        border();</span>
+<span class="fc" id="L133">        option(&quot;0&quot;, &quot;Exit&quot;);</span>
+<span class="fc" id="L134">        border();</span>
+<span class="fc" id="L135">    }</span>
 
     private void loadSampleData() throws IOException {
-<span class="fc" id="L112">        var sample = seed.load();</span>
+<span class="fc" id="L138">        var sample = seed.load();</span>
         // a missing sample file loads as empty, which is not useful to import
-<span class="fc bfc" id="L114" title="All 2 branches covered.">        if (sample.isEmpty()) {</span>
-<span class="fc" id="L115">            throw new IllegalArgumentException(&quot;Sample data is empty or the sample file is missing.&quot;);</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">        if (sample.isEmpty()) {</span>
+<span class="fc" id="L141">            throw new IllegalArgumentException(&quot;Sample data is empty or the sample file is missing.&quot;);</span>
         }
         // the service stops samples from replacing records that are already there
-<span class="fc" id="L118">        service.loadSeed(sample);</span>
+<span class="fc" id="L144">        service.loadSeed(sample);</span>
         // loading samples changes the session too, so they still need saving
-<span class="fc" id="L120">        changed(&quot;Sample data loaded.&quot;);</span>
-<span class="fc" id="L121">    }</span>
+<span class="fc" id="L146">        changed(&quot;Sample data loaded.&quot;);</span>
+<span class="fc" id="L147">    }</span>
 
     private void students() throws IOException {
-<span class="fc" id="L124">        heading(&quot;Students&quot;);</span>
-<span class="fc" id="L125">        option(&quot;1&quot;, &quot;List students&quot;);</span>
-<span class="fc" id="L126">        option(&quot;2&quot;, &quot;Create student&quot;);</span>
-<span class="fc" id="L127">        option(&quot;3&quot;, &quot;Edit student&quot;);</span>
-<span class="fc" id="L128">        option(&quot;4&quot;, &quot;Search students&quot;);</span>
-<span class="fc" id="L129">        border();</span>
-<span class="fc" id="L130">        option(&quot;0&quot;, &quot;Back&quot;);</span>
-<span class="fc" id="L131">        border();</span>
-<span class="fc" id="L132">        out.println();</span>
-<span class="pc bpc" id="L133" title="3 of 6 branches missed.">        switch (read(&quot;Choice&quot;)) {</span>
-<span class="nc" id="L134">            case &quot;1&quot; -&gt; printStudents(service.state().students());</span>
+<span class="fc" id="L150">        heading(&quot;Students&quot;);</span>
+<span class="fc" id="L151">        option(&quot;1&quot;, &quot;List students&quot;);</span>
+<span class="fc" id="L152">        option(&quot;2&quot;, &quot;Create student&quot;);</span>
+<span class="fc" id="L153">        option(&quot;3&quot;, &quot;Edit student&quot;);</span>
+<span class="fc" id="L154">        option(&quot;4&quot;, &quot;Search students&quot;);</span>
+<span class="fc" id="L155">        border();</span>
+<span class="fc" id="L156">        option(&quot;0&quot;, &quot;Back&quot;);</span>
+<span class="fc" id="L157">        border();</span>
+<span class="fc" id="L158">        out.println();</span>
+<span class="pc bpc" id="L159" title="3 of 6 branches missed.">        switch (read(&quot;Choice&quot;)) {</span>
+<span class="nc" id="L160">            case &quot;1&quot; -&gt; printStudents(service.state().students());</span>
             case &quot;2&quot; -&gt; {
-<span class="fc" id="L136">                String name = read(&quot;Name&quot;);</span>
+<span class="fc" id="L162">                String name = read(&quot;Name&quot;);</span>
                 // let the service validate the email and create the student id
-<span class="fc" id="L138">                Student student = service.createStudent(name, read(&quot;Email&quot;));</span>
-<span class="fc" id="L139">                changed(&quot;Student created: &quot; + student.id());</span>
-<span class="fc" id="L140">            }</span>
+<span class="fc" id="L164">                Student student = service.createStudent(name, read(&quot;Email&quot;));</span>
+<span class="fc" id="L165">                changed(&quot;Student created: &quot; + student.id());</span>
+<span class="fc" id="L166">            }</span>
             case &quot;3&quot; -&gt; {
                 // choose the record before asking for its replacement fields
-<span class="fc" id="L143">                Student student = selectStudent();</span>
-<span class="fc" id="L144">                String name = read(&quot;Name [&quot; + student.name() + &quot;]&quot;);</span>
-<span class="fc" id="L145">                String email = read(&quot;Email [&quot; + student.email() + &quot;]&quot;);</span>
+<span class="fc" id="L169">                Student student = selectStudent();</span>
+<span class="fc" id="L170">                String name = read(&quot;Name [&quot; + student.name() + &quot;]&quot;);</span>
+<span class="fc" id="L171">                String email = read(&quot;Email [&quot; + student.email() + &quot;]&quot;);</span>
                 // blank fields keep the old values, and the student keeps the same id
-<span class="pc bpc" id="L147" title="1 of 2 branches missed.">                service.editStudent(student.id(), name.isEmpty() ? student.name() : name,</span>
-<span class="pc bpc" id="L148" title="1 of 2 branches missed.">                        email.isEmpty() ? student.email() : email);</span>
-<span class="fc" id="L149">                changed(&quot;Student updated: &quot; + student.id());</span>
-<span class="fc" id="L150">            }</span>
+<span class="pc bpc" id="L173" title="1 of 2 branches missed.">                service.editStudent(student.id(), name.isEmpty() ? student.name() : name,</span>
+<span class="pc bpc" id="L174" title="1 of 2 branches missed.">                        email.isEmpty() ? student.email() : email);</span>
+<span class="fc" id="L175">                changed(&quot;Student updated: &quot; + student.id());</span>
+<span class="fc" id="L176">            }</span>
             // search uses the current records, including edits that are not saved yet
-<span class="fc" id="L152">            case &quot;4&quot; -&gt; printStudents(service.searchStudents(read(&quot;Partial name or email&quot;)));</span>
-<span class="nc" id="L153">            case &quot;0&quot; -&gt; { }</span>
-<span class="nc" id="L154">            default -&gt; out.println(&quot;Choose a listed option.&quot;);</span>
+<span class="fc" id="L178">            case &quot;4&quot; -&gt; printStudents(service.searchStudents(read(&quot;Partial name or email&quot;)));</span>
+<span class="nc" id="L179">            case &quot;0&quot; -&gt; { }</span>
+<span class="nc" id="L180">            default -&gt; out.println(&quot;Choose a listed option.&quot;);</span>
         }
-<span class="fc" id="L156">    }</span>
+<span class="fc" id="L182">    }</span>
 
     private void rooms() throws IOException {
-<span class="fc" id="L159">        heading(&quot;Rooms | open 08:00-22:00&quot;);</span>
-<span class="fc" id="L160">        option(&quot;1&quot;, &quot;List rooms&quot;);</span>
-<span class="fc" id="L161">        option(&quot;2&quot;, &quot;Filter rooms&quot;);</span>
-<span class="fc" id="L162">        border();</span>
-<span class="fc" id="L163">        option(&quot;0&quot;, &quot;Back&quot;);</span>
-<span class="fc" id="L164">        border();</span>
-<span class="fc" id="L165">        out.println();</span>
-<span class="fc" id="L166">        String choice = read(&quot;Choice&quot;);</span>
+<span class="fc" id="L185">        heading(&quot;Rooms | open 08:00-22:00&quot;);</span>
+<span class="fc" id="L186">        option(&quot;1&quot;, &quot;List rooms&quot;);</span>
+<span class="fc" id="L187">        option(&quot;2&quot;, &quot;Filter rooms&quot;);</span>
+<span class="fc" id="L188">        border();</span>
+<span class="fc" id="L189">        option(&quot;0&quot;, &quot;Back&quot;);</span>
+<span class="fc" id="L190">        border();</span>
+<span class="fc" id="L191">        out.println();</span>
+<span class="fc" id="L192">        String choice = read(&quot;Choice&quot;);</span>
         // backing out should not ask for any filter values
-<span class="pc bpc" id="L168" title="1 of 2 branches missed.">        if (choice.equals(&quot;0&quot;)) {</span>
-<span class="nc" id="L169">            return;</span>
+<span class="pc bpc" id="L194" title="1 of 2 branches missed.">        if (choice.equals(&quot;0&quot;)) {</span>
+<span class="nc" id="L195">            return;</span>
         }
-<span class="pc bpc" id="L171" title="2 of 4 branches missed.">        if (!choice.equals(&quot;1&quot;) &amp;&amp; !choice.equals(&quot;2&quot;)) {</span>
-<span class="nc" id="L172">            out.println(&quot;Choose a listed option.&quot;);</span>
-<span class="nc" id="L173">            return;</span>
+<span class="pc bpc" id="L197" title="2 of 4 branches missed.">        if (!choice.equals(&quot;1&quot;) &amp;&amp; !choice.equals(&quot;2&quot;)) {</span>
+<span class="nc" id="L198">            out.println(&quot;Choose a listed option.&quot;);</span>
+<span class="nc" id="L199">            return;</span>
         }
         // listing uses the widest filter; only option 2 asks for restrictions
-<span class="pc bpc" id="L176" title="1 of 2 branches missed.">        int capacity = choice.equals(&quot;2&quot;) ? integer(&quot;Minimum capacity&quot;) : 1;</span>
-<span class="pc bpc" id="L177" title="1 of 2 branches missed.">        Set&lt;Feature&gt; required = choice.equals(&quot;2&quot;) ? features() : Set.of();</span>
+<span class="pc bpc" id="L202" title="1 of 2 branches missed.">        int capacity = choice.equals(&quot;2&quot;) ? integer(&quot;Minimum capacity&quot;) : 1;</span>
+<span class="pc bpc" id="L203" title="1 of 2 branches missed.">        Set&lt;Feature&gt; required = choice.equals(&quot;2&quot;) ? features() : Set.of();</span>
         // the service checks capacity and makes sure every requested feature matches
-<span class="fc" id="L179">        var matches = service.filterRooms(capacity, required);</span>
-<span class="fc" id="L180">        section(&quot;ROOM CATALOGUE&quot;);</span>
-<span class="pc bpc" id="L181" title="1 of 2 branches missed.">        if (matches.isEmpty()) {</span>
-<span class="nc" id="L182">            out.println(&quot;No rooms match these requirements.&quot;);</span>
+<span class="fc" id="L205">        var matches = service.filterRooms(capacity, required);</span>
+<span class="fc" id="L206">        section(&quot;ROOM CATALOGUE&quot;);</span>
+<span class="pc bpc" id="L207" title="1 of 2 branches missed.">        if (matches.isEmpty()) {</span>
+<span class="nc" id="L208">            out.println(&quot;No rooms match these requirements.&quot;);</span>
         }
         // keep room ids visible even though this menu does not edit rooms
-<span class="fc bfc" id="L185" title="All 2 branches covered.">        for (var room : matches) {</span>
-<span class="fc" id="L186">            out.printf(&quot;    %s | %d seats | %s%n&quot;, room.name(), room.capacity(),</span>
-<span class="fc" id="L187">                    featureNames(room.features()));</span>
-<span class="fc" id="L188">            out.println(&quot;      ID: &quot; + room.id());</span>
-<span class="fc" id="L189">            out.println();</span>
-<span class="fc" id="L190">        }</span>
-<span class="fc" id="L191">    }</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        for (var room : matches) {</span>
+<span class="fc" id="L212">            out.printf(&quot;    %s | %d seats | %s%n&quot;, room.name(), room.capacity(),</span>
+<span class="fc" id="L213">                    featureNames(room.features()));</span>
+<span class="fc" id="L214">            out.println(&quot;      ID: &quot; + room.id());</span>
+<span class="fc" id="L215">            out.println();</span>
+<span class="fc" id="L216">        }</span>
+<span class="fc" id="L217">    }</span>
 
     private void availability() throws IOException {
-<span class="fc" id="L194">        heading(&quot;Availability&quot;);</span>
-<span class="fc" id="L195">        option(&quot;1&quot;, &quot;View availability&quot;);</span>
-<span class="fc" id="L196">        option(&quot;2&quot;, &quot;Replace one date&quot;);</span>
-<span class="fc" id="L197">        border();</span>
-<span class="fc" id="L198">        option(&quot;0&quot;, &quot;Back&quot;);</span>
-<span class="fc" id="L199">        border();</span>
-<span class="fc" id="L200">        out.println();</span>
-<span class="fc" id="L201">        String choice = read(&quot;Choice&quot;);</span>
-<span class="pc bpc" id="L202" title="1 of 2 branches missed.">        if (choice.equals(&quot;0&quot;)) {</span>
-<span class="nc" id="L203">            return;</span>
+<span class="fc" id="L220">        heading(&quot;Availability&quot;);</span>
+<span class="fc" id="L221">        option(&quot;1&quot;, &quot;View availability&quot;);</span>
+<span class="fc" id="L222">        option(&quot;2&quot;, &quot;Replace one date&quot;);</span>
+<span class="fc" id="L223">        border();</span>
+<span class="fc" id="L224">        option(&quot;0&quot;, &quot;Back&quot;);</span>
+<span class="fc" id="L225">        border();</span>
+<span class="fc" id="L226">        out.println();</span>
+<span class="fc" id="L227">        String choice = read(&quot;Choice&quot;);</span>
+<span class="pc bpc" id="L228" title="1 of 2 branches missed.">        if (choice.equals(&quot;0&quot;)) {</span>
+<span class="nc" id="L229">            return;</span>
         }
-<span class="pc bpc" id="L205" title="2 of 4 branches missed.">        if (!choice.equals(&quot;1&quot;) &amp;&amp; !choice.equals(&quot;2&quot;)) {</span>
-<span class="nc" id="L206">            out.println(&quot;Choose a listed option.&quot;);</span>
-<span class="nc" id="L207">            return;</span>
+<span class="pc bpc" id="L231" title="2 of 4 branches missed.">        if (!choice.equals(&quot;1&quot;) &amp;&amp; !choice.equals(&quot;2&quot;)) {</span>
+<span class="nc" id="L232">            out.println(&quot;Choose a listed option.&quot;);</span>
+<span class="nc" id="L233">            return;</span>
         }
         // both actions work on one selected student
-<span class="fc" id="L210">        Student student = selectStudent();</span>
-<span class="pc bpc" id="L211" title="1 of 2 branches missed.">        if (choice.equals(&quot;1&quot;)) {</span>
-<span class="nc" id="L212">            printAvailability(student);</span>
+<span class="fc" id="L236">        Student student = selectStudent();</span>
+<span class="pc bpc" id="L237" title="1 of 2 branches missed.">        if (choice.equals(&quot;1&quot;)) {</span>
+<span class="nc" id="L238">            printAvailability(student);</span>
         } else {
-<span class="fc" id="L214">            replaceAvailability(student);</span>
+<span class="fc" id="L240">            replaceAvailability(student);</span>
         }
-<span class="fc" id="L216">    }</span>
+<span class="fc" id="L242">    }</span>
 
     private void printAvailability(Student student) {
         // show only this student's intervals, across all their recorded dates
-<span class="nc" id="L220">        var intervals = service.state().availability().stream()</span>
-<span class="nc" id="L221">                .filter(interval -&gt; interval.studentId().equals(student.id())).toList();</span>
-<span class="nc" id="L222">        section(&quot;AVAILABILITY / &quot; + student.name());</span>
-<span class="nc" id="L223">        out.println(&quot;  Student ID: &quot; + student.id());</span>
-<span class="nc" id="L224">        out.println();</span>
-<span class="nc bnc" id="L225" title="All 2 branches missed.">        if (intervals.isEmpty()) {</span>
-<span class="nc" id="L226">            out.println(&quot;No availability recorded.&quot;);</span>
+<span class="nc" id="L246">        var intervals = service.state().availability().stream()</span>
+<span class="nc" id="L247">                .filter(interval -&gt; interval.studentId().equals(student.id())).toList();</span>
+<span class="nc" id="L248">        section(&quot;AVAILABILITY / &quot; + student.name());</span>
+<span class="nc" id="L249">        out.println(&quot;  Student ID: &quot; + student.id());</span>
+<span class="nc" id="L250">        out.println();</span>
+<span class="nc bnc" id="L251" title="All 2 branches missed.">        if (intervals.isEmpty()) {</span>
+<span class="nc" id="L252">            out.println(&quot;No availability recorded.&quot;);</span>
         }
         // show the dates as well, since one student can have several days recorded
-<span class="nc bnc" id="L229" title="All 2 branches missed.">        if (!intervals.isEmpty()) {</span>
-<span class="nc" id="L230">            out.printf(&quot;    %-12s %s%n&quot;, &quot;DATE&quot;, &quot;AVAILABLE&quot;);</span>
-<span class="nc" id="L231">            out.printf(&quot;    %-12s %s%n&quot;, &quot;----------&quot;, &quot;-----------&quot;);</span>
-<span class="nc" id="L232">            intervals.forEach(interval -&gt; out.printf(&quot;    %-12s %s-%s%n&quot;, interval.date(), interval.start(), interval.end()));</span>
+<span class="nc bnc" id="L255" title="All 2 branches missed.">        if (!intervals.isEmpty()) {</span>
+<span class="nc" id="L256">            out.printf(&quot;    %-12s %s%n&quot;, &quot;DATE&quot;, &quot;AVAILABLE&quot;);</span>
+<span class="nc" id="L257">            out.printf(&quot;    %-12s %s%n&quot;, &quot;----------&quot;, &quot;-----------&quot;);</span>
+<span class="nc" id="L258">            intervals.forEach(interval -&gt; out.printf(&quot;    %-12s %s-%s%n&quot;, interval.date(), interval.start(), interval.end()));</span>
         }
-<span class="nc" id="L234">    }</span>
+<span class="nc" id="L260">    }</span>
 
     private void replaceAvailability(Student student) throws IOException {
         // replacing one date leaves the student's other dates alone
-<span class="fc" id="L238">        LocalDate date = date(&quot;Date (YYYY-MM-DD, today or later)&quot;);</span>
-<span class="fc" id="L239">        int count = integer(&quot;Number of intervals (0 clears this date)&quot;);</span>
+<span class="fc" id="L264">        LocalDate date = date(&quot;Date (YYYY-MM-DD, today or later)&quot;);</span>
+<span class="fc" id="L265">        int count = integer(&quot;Number of intervals (0 clears this date)&quot;);</span>
         // there are at most 28 half-hour slots between 08:00 and 22:00
-<span class="pc bpc" id="L241" title="2 of 4 branches missed.">        if (count &lt; 0 || count &gt; 28) {</span>
-<span class="nc" id="L242">            throw new IllegalArgumentException(&quot;Enter 0-28 intervals for one date.&quot;);</span>
+<span class="pc bpc" id="L267" title="2 of 4 branches missed.">        if (count &lt; 0 || count &gt; 28) {</span>
+<span class="nc" id="L268">            throw new IllegalArgumentException(&quot;Enter 0-28 intervals for one date.&quot;);</span>
         }
         // finish reading the form first so bad input cannot leave half an update
-<span class="fc" id="L245">        List&lt;Availability&gt; intervals = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L246" title="All 2 branches covered.">        for (int i = 0; i &lt; count; i++) {</span>
-<span class="fc" id="L247">            LocalTime start = time(&quot;Interval &quot; + (i + 1) + &quot; start (HH:MM)&quot;);</span>
-<span class="fc" id="L248">            LocalTime end = time(&quot;Interval &quot; + (i + 1) + &quot; end (HH:MM)&quot;);</span>
+<span class="fc" id="L271">        List&lt;Availability&gt; intervals = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        for (int i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L273">            LocalTime start = time(&quot;Interval &quot; + (i + 1) + &quot; start (HH:MM)&quot;);</span>
+<span class="fc" id="L274">            LocalTime end = time(&quot;Interval &quot; + (i + 1) + &quot; end (HH:MM)&quot;);</span>
             // the interval checks its times before it can reach the service
-<span class="fc" id="L250">            intervals.add(new Availability(student.id(), date, start, end));</span>
+<span class="fc" id="L276">            intervals.add(new Availability(student.id(), date, start, end));</span>
         }
         // an empty list clears the date; overlapping or touching intervals get merged
-<span class="fc" id="L253">        var merged = service.setAvailability(student.id(), date, intervals);</span>
-<span class="fc" id="L254">        changed(&quot;Availability updated for &quot; + student.name() + &quot; on &quot; + date + &quot;.&quot;);</span>
+<span class="fc" id="L279">        var merged = service.setAvailability(student.id(), date, intervals);</span>
+<span class="fc" id="L280">        changed(&quot;Availability updated for &quot; + student.name() + &quot; on &quot; + date + &quot;.&quot;);</span>
         // print the merged result so the user can see what was kept
-<span class="fc" id="L256">        merged.forEach(interval -&gt; out.printf(&quot;%s-%s%n&quot;, interval.start(), interval.end()));</span>
-<span class="fc" id="L257">    }</span>
+<span class="fc" id="L282">        merged.forEach(interval -&gt; out.printf(&quot;%s-%s%n&quot;, interval.start(), interval.end()));</span>
+<span class="fc" id="L283">    }</span>
 
     private void drafts() throws IOException {
-<span class="fc" id="L260">        heading(&quot;Draft events&quot;);</span>
-<span class="fc" id="L261">        option(&quot;1&quot;, &quot;List drafts&quot;);</span>
-<span class="fc" id="L262">        option(&quot;2&quot;, &quot;Create draft&quot;);</span>
-<span class="fc" id="L263">        option(&quot;3&quot;, &quot;Edit draft&quot;);</span>
-<span class="fc" id="L264">        option(&quot;4&quot;, &quot;View details&quot;);</span>
-<span class="fc" id="L265">        border();</span>
-<span class="fc" id="L266">        option(&quot;0&quot;, &quot;Back&quot;);</span>
-<span class="fc" id="L267">        border();</span>
-<span class="fc" id="L268">        out.println();</span>
-<span class="pc bpc" id="L269" title="3 of 6 branches missed.">        switch (read(&quot;Choice&quot;)) {</span>
-<span class="nc" id="L270">            case &quot;1&quot; -&gt; printEvents();</span>
+<span class="fc" id="L286">        heading(&quot;Draft events&quot;);</span>
+<span class="fc" id="L287">        option(&quot;1&quot;, &quot;List drafts&quot;);</span>
+<span class="fc" id="L288">        option(&quot;2&quot;, &quot;Create draft&quot;);</span>
+<span class="fc" id="L289">        option(&quot;3&quot;, &quot;Edit draft&quot;);</span>
+<span class="fc" id="L290">        option(&quot;4&quot;, &quot;View details&quot;);</span>
+<span class="fc" id="L291">        border();</span>
+<span class="fc" id="L292">        option(&quot;0&quot;, &quot;Back&quot;);</span>
+<span class="fc" id="L293">        border();</span>
+<span class="fc" id="L294">        out.println();</span>
+<span class="pc bpc" id="L295" title="2 of 6 branches missed.">        switch (read(&quot;Choice&quot;)) {</span>
+<span class="fc" id="L296">            case &quot;1&quot; -&gt; printEvents();</span>
             // the same form handles a new draft or an existing draft
-<span class="fc" id="L272">            case &quot;2&quot; -&gt; editDraft(null);</span>
-<span class="fc" id="L273">            case &quot;3&quot; -&gt; editDraft(selectEvent());</span>
-<span class="fc" id="L274">            case &quot;4&quot; -&gt; printEvent(selectEvent());</span>
-<span class="nc" id="L275">            case &quot;0&quot; -&gt; { }</span>
-<span class="nc" id="L276">            default -&gt; out.println(&quot;Choose a listed option.&quot;);</span>
+<span class="fc" id="L298">            case &quot;2&quot; -&gt; editDraft(null);</span>
+<span class="fc" id="L299">            case &quot;3&quot; -&gt; editDraft(selectEvent());</span>
+<span class="fc" id="L300">            case &quot;4&quot; -&gt; printEvent(selectEvent());</span>
+<span class="nc" id="L301">            case &quot;0&quot; -&gt; { }</span>
+<span class="nc" id="L302">            default -&gt; out.println(&quot;Choose a listed option.&quot;);</span>
         }
-<span class="fc" id="L278">    }</span>
+<span class="fc" id="L304">    }</span>
 
     private void editDraft(DraftEvent current) throws IOException {
         // show the old fields first when this is an edit
-<span class="fc bfc" id="L282" title="All 2 branches covered.">        if (current != null) {</span>
-<span class="fc" id="L283">            printEvent(current);</span>
-<span class="fc" id="L284">            out.println(&quot;Enter replacement planning fields below. The event ID stays the same.&quot;);</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        if (current != null) {</span>
+<span class="fc" id="L309">            printEvent(current);</span>
+<span class="fc" id="L310">            out.println(&quot;Enter replacement planning fields below. The event ID stays the same.&quot;);</span>
         }
-<span class="fc" id="L286">        String title = read(&quot;Title&quot;);</span>
+<span class="fc" id="L312">        String title = read(&quot;Title&quot;);</span>
         // the form uses menu numbers, then turns those into student ids
-<span class="fc" id="L288">        List&lt;String&gt; invitees = readInviteeIds();</span>
-<span class="fc" id="L289">        LocalDate start = date(&quot;First date (YYYY-MM-DD, today or later)&quot;);</span>
-<span class="fc" id="L290">        LocalDate end = date(&quot;Last date (YYYY-MM-DD)&quot;);</span>
+<span class="fc" id="L314">        List&lt;String&gt; invitees = readInviteeIds();</span>
+<span class="fc" id="L315">        LocalDate start = date(&quot;First date (YYYY-MM-DD, today or later)&quot;);</span>
+<span class="fc" id="L316">        LocalDate end = date(&quot;Last date (YYYY-MM-DD)&quot;);</span>
         // keep all the planning fields local until the whole form has been read
-<span class="fc" id="L292">        int duration = integer(&quot;Duration in minutes (30-180, steps of 30)&quot;);</span>
-<span class="fc" id="L293">        Set&lt;Feature&gt; required = features();</span>
-<span class="fc" id="L294">        int minimum = integer(&quot;Minimum attendance&quot;);</span>
+<span class="fc" id="L318">        int duration = integer(&quot;Duration in minutes (30-180, steps of 30)&quot;);</span>
+<span class="fc" id="L319">        Set&lt;Feature&gt; required = features();</span>
+<span class="fc" id="L320">        int minimum = integer(&quot;Minimum attendance&quot;);</span>
         // only a new draft gets a new id; editing passes the existing id back
-<span class="fc bfc" id="L296" title="All 2 branches covered.">        DraftEvent event = current == null</span>
-<span class="fc" id="L297">                ? service.createDraft(title, invitees, start, end, duration, required, minimum)</span>
-<span class="fc" id="L298">                : service.editDraft(current.id(), title, invitees, start, end, duration, required, minimum);</span>
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        DraftEvent event = current == null</span>
+<span class="fc" id="L323">                ? service.createDraft(title, invitees, start, end, duration, required, minimum)</span>
+<span class="fc" id="L324">                : service.editDraft(current.id(), title, invitees, start, end, duration, required, minimum);</span>
         // mark it changed only after the service accepts the completed form
-<span class="fc bfc" id="L300" title="All 2 branches covered.">        changed(&quot;Draft &quot; + (current == null ? &quot;created&quot; : &quot;updated&quot;) + &quot;: &quot; + event.id());</span>
-<span class="fc" id="L301">        printEvent(event);</span>
-<span class="fc" id="L302">    }</span>
+<span class="fc bfc" id="L326" title="All 2 branches covered.">        changed(&quot;Draft &quot; + (current == null ? &quot;created&quot; : &quot;updated&quot;) + &quot;: &quot; + event.id());</span>
+<span class="fc" id="L327">        printEvent(event);</span>
+<span class="fc" id="L328">    }</span>
 
     private List&lt;String&gt; readInviteeIds() throws IOException {
-<span class="fc" id="L305">        printStudents(service.state().students());</span>
-<span class="fc" id="L306">        out.println(&quot;  Choose 2-20 different students from the list above.&quot;);</span>
-<span class="fc" id="L307">        out.println(&quot;  Use the number before each name, not their ID, name or email.&quot;);</span>
-<span class="fc" id="L308">        out.println(&quot;  Example: 1,2 selects the first and second students.&quot;);</span>
-<span class="fc" id="L309">        String selected = read(&quot;Student list numbers, separated by commas&quot;);</span>
-<span class="fc" id="L310">        List&lt;String&gt; invitees = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L331">        printStudents(service.state().students());</span>
+<span class="fc" id="L332">        out.println(&quot;  Choose 2-20 different students from the list above.&quot;);</span>
+<span class="fc" id="L333">        out.println(&quot;  Use the number before each name, not their ID, name or email.&quot;);</span>
+<span class="fc" id="L334">        out.println(&quot;  Example: 1,2 selects the first and second students.&quot;);</span>
+<span class="fc" id="L335">        String selected = read(&quot;Student list numbers, separated by commas&quot;);</span>
+<span class="fc" id="L336">        List&lt;String&gt; invitees = new ArrayList&lt;&gt;();</span>
         // keep empty entries so a trailing comma is caught as bad input too
-<span class="fc bfc" id="L312" title="All 2 branches covered.">        for (String number : selected.split(&quot;,&quot;, -1)) {</span>
-<span class="fc" id="L313">            int index = parseInteger(number.trim(), &quot;Student list number&quot;);</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">        for (String number : selected.split(&quot;,&quot;, -1)) {</span>
+<span class="fc" id="L339">            int index = parseInteger(number.trim(), &quot;Student list number&quot;);</span>
             // store the actual id, not the position shown in the menu
-<span class="fc" id="L315">            invitees.add(at(service.state().students(), index, &quot;student&quot;).id());</span>
+<span class="fc" id="L341">            invitees.add(at(service.state().students(), index, &quot;student&quot;).id());</span>
         }
-<span class="fc" id="L317">        return invitees;</span>
+<span class="fc" id="L343">        return invitees;</span>
     }
 
     private Student selectStudent() throws IOException {
         // show the list again so the selection uses the current ordering
-<span class="fc" id="L322">        printStudents(service.state().students());</span>
-<span class="fc" id="L323">        return at(service.state().students(), integer(&quot;Student number&quot;), &quot;student&quot;);</span>
+<span class="fc" id="L348">        printStudents(service.state().students());</span>
+<span class="fc" id="L349">        return at(service.state().students(), integer(&quot;Student number&quot;), &quot;student&quot;);</span>
     }
 
     private DraftEvent selectEvent() throws IOException {
         // select from the current list, including newly created drafts
-<span class="fc" id="L328">        printEvents();</span>
-<span class="fc" id="L329">        return at(service.state().events(), integer(&quot;Event number&quot;), &quot;event&quot;);</span>
+<span class="fc" id="L354">        printEvents();</span>
+<span class="fc" id="L355">        return at(service.state().events(), integer(&quot;Event number&quot;), &quot;event&quot;);</span>
     }
 
     private &lt;T&gt; T at(List&lt;T&gt; items, int number, String kind) {
         // reject the menu number before using it as a list position
-<span class="pc bpc" id="L334" title="1 of 4 branches missed.">        if (number &lt; 1 || number &gt; items.size()) {</span>
-<span class="fc" id="L335">            throw new IllegalArgumentException(&quot;Choose a listed &quot; + kind + &quot; number.&quot;);</span>
+<span class="pc bpc" id="L360" title="1 of 4 branches missed.">        if (number &lt; 1 || number &gt; items.size()) {</span>
+<span class="fc" id="L361">            throw new IllegalArgumentException(&quot;Choose a listed &quot; + kind + &quot; number.&quot;);</span>
         }
         // menu numbers start at 1, but list positions start at 0
-<span class="fc" id="L338">        return items.get(number - 1);</span>
+<span class="fc" id="L364">        return items.get(number - 1);</span>
     }
 
     private void printStudents(List&lt;Student&gt; students) {
-<span class="fc" id="L342">        section(&quot;STUDENT RECORDS&quot;);</span>
+<span class="fc" id="L368">        section(&quot;STUDENT RECORDS&quot;);</span>
         // an empty search or list should still give the user a clear result
-<span class="pc bpc" id="L344" title="1 of 2 branches missed.">        if (students.isEmpty()) {</span>
-<span class="nc" id="L345">            out.println(&quot;No students found.&quot;);</span>
+<span class="pc bpc" id="L370" title="1 of 2 branches missed.">        if (students.isEmpty()) {</span>
+<span class="nc" id="L371">            out.println(&quot;No students found.&quot;);</span>
         }
-<span class="fc bfc" id="L347" title="All 2 branches covered.">        for (int i = 0; i &lt; students.size(); i++) {</span>
-<span class="fc" id="L348">            var student = students.get(i);</span>
+<span class="fc bfc" id="L373" title="All 2 branches covered.">        for (int i = 0; i &lt; students.size(); i++) {</span>
+<span class="fc" id="L374">            var student = students.get(i);</span>
             // the number is for choosing a row; the id belongs to the stored record
-<span class="fc" id="L350">            out.printf(&quot;    %d. %s | %s%n&quot;, i + 1, student.name(), student.email());</span>
-<span class="fc" id="L351">            out.println(&quot;       ID: &quot; + student.id());</span>
-<span class="fc" id="L352">            out.println();</span>
+<span class="fc" id="L376">            out.printf(&quot;    %d. %s | %s%n&quot;, i + 1, student.name(), student.email());</span>
+<span class="fc" id="L377">            out.println(&quot;       ID: &quot; + student.id());</span>
+<span class="fc" id="L378">            out.println();</span>
         }
-<span class="fc" id="L354">    }</span>
+<span class="fc" id="L380">    }</span>
 
     private void printEvents() {
-<span class="fc" id="L357">        var events = service.state().events();</span>
-<span class="fc" id="L358">        section(&quot;DRAFT RECORDS&quot;);</span>
-<span class="fc bfc" id="L359" title="All 2 branches covered.">        if (events.isEmpty()) {</span>
-<span class="fc" id="L360">            out.println(&quot;No draft events.&quot;);</span>
+<span class="fc" id="L383">        printEventList(service.state().events(), &quot;EVENT RECORDS&quot;, &quot;No events.&quot;);</span>
+<span class="fc" id="L384">    }</span>
+
+    // the filtered list uses this screen too
+    private void printEventList(List&lt;DraftEvent&gt; events, String title, String emptyMessage) {
+<span class="fc" id="L388">        section(title);</span>
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        if (events.isEmpty()) {</span>
+<span class="fc" id="L390">            out.println(emptyMessage);</span>
         }
-        // p1 events are drafts, so this list does not try to schedule or confirm them
-<span class="fc bfc" id="L363" title="All 2 branches covered.">        for (int i = 0; i &lt; events.size(); i++) {</span>
-<span class="fc" id="L364">            var event = events.get(i);</span>
-<span class="fc" id="L365">            out.printf(&quot;    %d. %s | DRAFT%n&quot;, i + 1, event.title());</span>
-<span class="fc" id="L366">            out.printf(&quot;       %s to %s | %d minutes%n&quot;, event.startDate(), event.endDate(), event.durationMinutes());</span>
-<span class="fc" id="L367">            out.println(&quot;       ID: &quot; + event.id());</span>
-<span class="fc" id="L368">            out.println();</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        for (int i = 0; i &lt; events.size(); i++) {</span>
+<span class="fc" id="L393">            var event = events.get(i);</span>
+            // add the marker when the event's room is closed during its time
+<span class="fc bfc" id="L395" title="All 2 branches covered.">            String flag = service.needsReplan(event.id()) ? &quot; | NEEDS_REPLAN&quot; : &quot;&quot;;</span>
+<span class="fc" id="L396">            out.printf(&quot;    %d. %s | %s%s%n&quot;, i + 1, event.title(), event.status(), flag);</span>
+<span class="fc bfc" id="L397" title="All 2 branches covered.">            if (event.isScheduled()) {</span>
+<span class="fc" id="L398">                out.printf(&quot;       %s %s-%s | %s%n&quot;, event.scheduledDate(), event.startTime(), event.endTime(),</span>
+<span class="fc" id="L399">                        roomName(event.roomId()));</span>
+            } else {
+<span class="fc" id="L401">                out.printf(&quot;       %s to %s | %d minutes%n&quot;, event.startDate(), event.endDate(), event.durationMinutes());</span>
+            }
+<span class="fc" id="L403">            out.println(&quot;       ID: &quot; + event.id());</span>
+<span class="fc" id="L404">            out.println();</span>
         }
-<span class="fc" id="L370">    }</span>
+<span class="fc" id="L406">    }</span>
+
+    private String roomName(String roomId) {
+<span class="pc bpc" id="L409" title="1 of 2 branches missed.">        for (var room : service.state().rooms()) {</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">            if (room.id().equals(roomId)) {</span>
+<span class="fc" id="L411">                return room.name();</span>
+            }
+<span class="fc" id="L413">        }</span>
+<span class="nc" id="L414">        return roomId; // still show the id if the room is missing</span>
+    }
 
     private void printEvent(DraftEvent event) {
-<span class="fc" id="L373">        section(&quot;DRAFT DETAILS&quot;);</span>
+<span class="fc bfc" id="L418" title="All 2 branches covered.">        section(event.status() == EventStatus.DRAFT ? &quot;DRAFT DETAILS&quot; : &quot;EVENT DETAILS&quot;);</span>
         // show the id here too so an edited draft can be recognised later
-<span class="fc" id="L375">        out.println(&quot;  Title: &quot; + event.title());</span>
-<span class="fc" id="L376">        out.println(&quot;  ID: &quot; + event.id());</span>
-<span class="fc" id="L377">        out.println(&quot;  Status: DRAFT&quot;);</span>
-<span class="fc" id="L378">        out.println();</span>
+<span class="fc" id="L420">        out.println(&quot;  Title: &quot; + event.title());</span>
+<span class="fc" id="L421">        out.println(&quot;  ID: &quot; + event.id());</span>
+<span class="fc" id="L422">        out.println(&quot;  Status: &quot; + event.status());</span>
+<span class="fc bfc" id="L423" title="All 2 branches covered.">        if (event.isScheduled()) {</span>
+<span class="fc" id="L424">            out.printf(&quot;  Scheduled: %s %s-%s in %s%n&quot;, event.scheduledDate(), event.startTime(), event.endTime(),</span>
+<span class="fc" id="L425">                    roomName(event.roomId()));</span>
+            // the flag comes from the current closures, so it is never saved with the event
+<span class="fc bfc" id="L427" title="All 2 branches covered.">            for (RoomClosure closure : service.closuresAffecting(event.id())) {</span>
+                // one line for each closure that overlaps the booking
+<span class="fc" id="L429">                out.printf(&quot;  Flag: NEEDS_REPLAN (%s is closed %s-%s)%n&quot;, roomName(closure.roomId()),</span>
+<span class="fc" id="L430">                        closure.start(), closure.end());</span>
+<span class="fc" id="L431">            }</span>
+        }
+        // count how many times this event has been moved before
+<span class="fc" id="L434">        int moves = service.reschedulingHistory(event.id()).size();</span>
+<span class="fc bfc" id="L435" title="All 2 branches covered.">        if (moves &gt; 0) {</span>
+<span class="pc bpc" id="L436" title="1 of 2 branches missed.">            String times = moves == 1 ? &quot; time&quot; : &quot; times&quot;;</span>
+<span class="fc" id="L437">            out.println(&quot;  Rescheduled: &quot; + moves + times + &quot; (see rescheduling history)&quot;);</span>
+        }
+<span class="fc" id="L439">        out.println();</span>
         // show the planning window and constraints before the invitee responses
-<span class="fc" id="L380">        out.printf(&quot;  Window: %s to %s | Duration: %d minutes%n&quot;, event.startDate(), event.endDate(), event.durationMinutes());</span>
-<span class="fc" id="L381">        out.printf(&quot;  Minimum attendance: %d of %d%n&quot;, event.minimumAttendance(), event.inviteeIds().size());</span>
-<span class="fc" id="L382">        out.println(&quot;  Required features: &quot; + featureNames(event.requiredFeatures()));</span>
-<span class="fc" id="L383">        section(&quot;INVITEES&quot;);</span>
-        // responses stay pending in p1; saving a draft does not confirm attendance
-<span class="fc bfc" id="L385" title="All 2 branches covered.">        for (String id : event.inviteeIds()) {</span>
-<span class="fc" id="L386">            out.println(&quot;    &quot; + service.student(id).name() + &quot; | PENDING&quot;);</span>
-<span class="fc" id="L387">        }</span>
-<span class="fc" id="L388">    }</span>
+<span class="fc" id="L441">        out.printf(&quot;  Window: %s to %s | Duration: %d minutes%n&quot;, event.startDate(), event.endDate(), event.durationMinutes());</span>
+<span class="fc" id="L442">        out.printf(&quot;  Minimum attendance: %d of %d%n&quot;, event.minimumAttendance(), event.inviteeIds().size());</span>
+<span class="fc" id="L443">        out.println(&quot;  Required features: &quot; + featureNames(event.requiredFeatures()));</span>
+<span class="fc" id="L444">        section(&quot;INVITEES&quot;);</span>
+        // a reply says what someone chose, availability says if they can make it
+<span class="fc bfc" id="L446" title="All 2 branches covered.">        for (String id : event.inviteeIds()) {</span>
+<span class="fc" id="L447">            out.println(&quot;    &quot; + service.student(id).name() + &quot; | &quot; + event.responses().get(id));</span>
+<span class="fc" id="L448">        }</span>
+<span class="fc" id="L449">        var replies = event.responses().values();</span>
+<span class="fc" id="L450">        int accepted = Collections.frequency(replies, AttendanceResponse.ACCEPTED);</span>
+<span class="fc" id="L451">        int declined = Collections.frequency(replies, AttendanceResponse.DECLINED);</span>
+<span class="fc" id="L452">        int pending = Collections.frequency(replies, AttendanceResponse.PENDING);</span>
+<span class="fc" id="L453">        out.printf(&quot;%n  Responses: %d accepted, %d declined, %d pending%n&quot;, accepted, declined, pending);</span>
+<span class="fc bfc" id="L454" title="All 2 branches covered.">        if (event.isScheduled()) { // availability needs an actual time to check</span>
+<span class="fc" id="L455">            var eligible = service.eligibleStudents(event.id());</span>
+<span class="fc" id="L456">            var eligibleNames = eligible.stream().map(Student::name).toList();</span>
+<span class="pc bpc" id="L457" title="1 of 2 branches missed.">            String guestList = eligibleNames.isEmpty() ? &quot;none&quot; : String.join(&quot;, &quot;, eligibleNames);</span>
+<span class="fc" id="L458">            out.printf(&quot;  Eligible to attend: %d of %d (%s)%n&quot;, eligible.size(),</span>
+<span class="fc" id="L459">                    event.inviteeIds().size(), guestList);</span>
+        }
+<span class="fc" id="L461">    }</span>
+
+    private void scheduling() throws IOException {
+<span class="fc" id="L464">        heading(&quot;Scheduling&quot;);</span>
+<span class="fc" id="L465">        option(&quot;1&quot;, &quot;Suggest times and rooms&quot;, &quot;For a draft&quot;);</span>
+<span class="fc" id="L466">        option(&quot;2&quot;, &quot;Record a response&quot;, &quot;Accept, decline, pending&quot;);</span>
+<span class="fc" id="L467">        option(&quot;3&quot;, &quot;Cancel an event&quot;);</span>
+<span class="fc" id="L468">        option(&quot;4&quot;, &quot;List events&quot;, &quot;Filter by status and date&quot;);</span>
+<span class="fc" id="L469">        option(&quot;5&quot;, &quot;Export a roster&quot;, &quot;CSV file&quot;);</span>
+<span class="fc" id="L470">        option(&quot;6&quot;, &quot;View event details&quot;);</span>
+        // the p3 options for closed rooms and moving events
+<span class="fc" id="L472">        option(&quot;7&quot;, &quot;Room closures&quot;, &quot;Add, remove, affected events&quot;);</span>
+<span class="fc" id="L473">        option(&quot;8&quot;, &quot;Reschedule an event&quot;, &quot;Preview a replacement plan&quot;);</span>
+<span class="fc" id="L474">        option(&quot;9&quot;, &quot;Rescheduling history&quot;, &quot;Earlier plans of an event&quot;);</span>
+<span class="fc" id="L475">        border();</span>
+<span class="fc" id="L476">        option(&quot;0&quot;, &quot;Back&quot;);</span>
+<span class="fc" id="L477">        border();</span>
+<span class="fc" id="L478">        out.println();</span>
+<span class="pc bpc" id="L479" title="2 of 11 branches missed.">        switch (read(&quot;Choice&quot;)) {</span>
+<span class="fc" id="L480">            case &quot;1&quot; -&gt; suggest();</span>
+<span class="fc" id="L481">            case &quot;2&quot; -&gt; respond();</span>
+<span class="fc" id="L482">            case &quot;3&quot; -&gt; cancel();</span>
+<span class="fc" id="L483">            case &quot;4&quot; -&gt; listEvents();</span>
+<span class="fc" id="L484">            case &quot;5&quot; -&gt; exportRoster();</span>
+<span class="fc" id="L485">            case &quot;6&quot; -&gt; printEvent(selectEvent());</span>
+            // closures get their own small menu
+<span class="fc" id="L487">            case &quot;7&quot; -&gt; closures();</span>
+<span class="fc" id="L488">            case &quot;8&quot; -&gt; reschedule();</span>
+            // history only needs the event, so pick one and print it
+<span class="fc" id="L490">            case &quot;9&quot; -&gt; printHistory(selectEvent());</span>
+<span class="nc" id="L491">            case &quot;0&quot; -&gt; { } // zero returns to the main menu</span>
+<span class="nc" id="L492">            default -&gt; out.println(&quot;Choose a listed option.&quot;);</span>
+        }
+<span class="fc" id="L494">    }</span>
+
+    private void suggest() throws IOException {
+<span class="fc" id="L497">        DraftEvent event = selectEvent();</span>
+<span class="fc" id="L498">        SuggestionResult result = service.suggestions(event.id());</span>
+<span class="fc" id="L499">        section(&quot;SUGGESTIONS / &quot; + event.title());</span>
+<span class="fc bfc" id="L500" title="All 2 branches covered.">        if (result.isEmpty()) {</span>
+<span class="fc" id="L501">            out.println(&quot;  &quot; + result.noResultReport());</span>
+<span class="fc" id="L502">            return;</span>
+        }
+<span class="fc" id="L504">        List&lt;Suggestion&gt; suggestions = result.suggestions(); // keep the order the planner gave us</span>
+<span class="fc" id="L505">        printSuggestions(suggestions);</span>
+<span class="fc" id="L506">        String choice = read(&quot;Suggestion number to book (blank to skip)&quot;);</span>
+<span class="pc bpc" id="L507" title="1 of 2 branches missed.">        if (choice.isEmpty()) { // blank means they were just looking</span>
+<span class="nc" id="L508">            return;</span>
+        }
+<span class="fc" id="L510">        Suggestion chosen = at(suggestions, parseInteger(choice, &quot;Suggestion number&quot;), &quot;suggestion&quot;);</span>
+<span class="fc" id="L511">        var candidate = chosen.candidate();</span>
+        // send the room and date back for a final check
+<span class="fc" id="L513">        DraftEvent scheduled = service.confirmSuggestion(event.id(), candidate.room().id(), candidate.date(),</span>
+<span class="fc" id="L514">                candidate.start());</span>
+<span class="fc" id="L515">        changed(&quot;Scheduled &quot; + scheduled.title() + &quot; in &quot; + candidate.room().name() + &quot; on &quot;</span>
+<span class="fc" id="L516">                + scheduled.scheduledDate() + &quot; &quot; + scheduled.startTime() + &quot;-&quot; + scheduled.endTime()</span>
+                + &quot;. Responses stay PENDING until recorded.&quot;);
+<span class="fc" id="L518">    }</span>
+
+    // drafts and replacement plans list their options the same way
+    private void printSuggestions(List&lt;Suggestion&gt; suggestions) {
+<span class="fc bfc" id="L522" title="All 2 branches covered.">        for (int i = 0; i &lt; suggestions.size(); i++) {</span>
+<span class="fc" id="L523">            Suggestion suggestion = suggestions.get(i);</span>
+<span class="fc" id="L524">            var candidate = suggestion.candidate();</span>
+            // number each option so the user can pick it by its number
+<span class="fc" id="L526">            out.printf(&quot;  %d. %s | %s %s-%s | %d seats%n&quot;, i + 1, candidate.room().name(), candidate.date(),</span>
+<span class="fc" id="L527">                    candidate.start(), candidate.end(), candidate.room().capacity());</span>
+<span class="fc" id="L528">            out.println(&quot;     &quot; + suggestion.explanation());</span>
+            // list who is free for this room and time
+<span class="fc" id="L530">            List&lt;String&gt; canAttend = suggestion.eligible().stream().map(Student::name).toList();</span>
+<span class="fc" id="L531">            out.println(&quot;     Can attend: &quot; + names(canAttend));</span>
+<span class="fc bfc" id="L532" title="All 2 branches covered.">            for (var ineligible : suggestion.ineligible()) {</span>
+                // give the reason beside each name
+<span class="fc" id="L534">                out.println(&quot;     Cannot attend: &quot; + ineligible.student().name() + &quot; (&quot; + ineligible.reason() + &quot;)&quot;);</span>
+<span class="fc" id="L535">            }</span>
+<span class="fc" id="L536">            out.println();</span>
+        }
+<span class="fc" id="L538">    }</span>
+
+    private void closures() throws IOException {
+<span class="fc" id="L541">        heading(&quot;Room closures&quot;);</span>
+<span class="fc" id="L542">        option(&quot;1&quot;, &quot;List closures&quot;);</span>
+<span class="fc" id="L543">        option(&quot;2&quot;, &quot;Add a closure&quot;);</span>
+<span class="fc" id="L544">        option(&quot;3&quot;, &quot;Remove a closure&quot;);</span>
+<span class="fc" id="L545">        option(&quot;4&quot;, &quot;Events needing replan&quot;, &quot;Scheduled events in a closed room&quot;);</span>
+<span class="fc" id="L546">        border();</span>
+<span class="fc" id="L547">        option(&quot;0&quot;, &quot;Back&quot;);</span>
+<span class="fc" id="L548">        border();</span>
+<span class="fc" id="L549">        out.println();</span>
+        // each option is its own method so this menu stays short
+<span class="pc bpc" id="L551" title="1 of 6 branches missed.">        switch (read(&quot;Choice&quot;)) {</span>
+<span class="fc" id="L552">            case &quot;1&quot; -&gt; printClosures();</span>
+<span class="fc" id="L553">            case &quot;2&quot; -&gt; addClosure();</span>
+<span class="fc" id="L554">            case &quot;3&quot; -&gt; removeClosure();</span>
+<span class="fc" id="L555">            case &quot;4&quot; -&gt; printAffectedEvents();</span>
+<span class="nc" id="L556">            case &quot;0&quot; -&gt; { }</span>
+<span class="fc" id="L557">            default -&gt; out.println(&quot;Choose a listed option.&quot;);</span>
+        }
+<span class="fc" id="L559">    }</span>
+
+    private void printClosures() {
+<span class="fc" id="L562">        section(&quot;ROOM CLOSURES&quot;);</span>
+<span class="fc" id="L563">        List&lt;RoomClosure&gt; closures = service.closures();</span>
+        // still print something when there is nothing to list
+<span class="fc bfc" id="L565" title="All 2 branches covered.">        if (closures.isEmpty()) {</span>
+<span class="fc" id="L566">            out.println(&quot;No closures recorded.&quot;);</span>
+        }
+<span class="fc bfc" id="L568" title="All 2 branches covered.">        for (int i = 0; i &lt; closures.size(); i++) {</span>
+<span class="fc" id="L569">            RoomClosure closure = closures.get(i);</span>
+            // show the room name instead of its id so the list is easy to read
+<span class="fc" id="L571">            out.printf(&quot;    %d. %s | %s %s-%s%n&quot;, i + 1, roomName(closure.roomId()), closure.date(),</span>
+<span class="fc" id="L572">                    closure.start(), closure.end());</span>
+<span class="fc" id="L573">            out.println(&quot;       ID: &quot; + closure.id());</span>
+<span class="fc" id="L574">            out.println();</span>
+        }
+<span class="fc" id="L576">    }</span>
+
+    private void addClosure() throws IOException {
+<span class="fc" id="L579">        List&lt;Room&gt; rooms = service.state().rooms();</span>
+<span class="fc" id="L580">        section(&quot;ROOMS&quot;);</span>
+        // there is nothing to close until some rooms are loaded
+<span class="pc bpc" id="L582" title="1 of 2 branches missed.">        if (rooms.isEmpty()) {</span>
+<span class="nc" id="L583">            out.println(&quot;No rooms. Load the sample data first.&quot;);</span>
+        }
+        // number the rooms so the user can pick one by its number
+<span class="fc bfc" id="L586" title="All 2 branches covered.">        for (int i = 0; i &lt; rooms.size(); i++) {</span>
+<span class="fc" id="L587">            out.printf(&quot;    %d. %s | %d seats%n&quot;, i + 1, rooms.get(i).name(), rooms.get(i).capacity());</span>
+        }
+<span class="fc" id="L589">        out.println();</span>
+<span class="fc" id="L590">        Room room = at(rooms, integer(&quot;Room number&quot;), &quot;room&quot;);</span>
+        // read the whole form before changing anything
+<span class="fc" id="L592">        LocalDate day = date(&quot;Date (YYYY-MM-DD)&quot;);</span>
+<span class="fc" id="L593">        LocalTime start = time(&quot;Closed from (HH:MM)&quot;);</span>
+<span class="fc" id="L594">        LocalTime end = time(&quot;Closed until (HH:MM)&quot;);</span>
+        // the service rejects a duplicate; a closure that only overlaps another one is allowed
+<span class="fc" id="L596">        RoomClosure closure = service.addClosure(room.id(), day, start, end);</span>
+<span class="fc" id="L597">        changed(&quot;Closed &quot; + room.name() + &quot; on &quot; + day + &quot; &quot; + start + &quot;-&quot; + end + &quot;.&quot;);</span>
+        // only name the events this closure touches, not ones flagged by an older closure
+<span class="fc" id="L599">        List&lt;String&gt; affected = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L600" title="All 2 branches covered.">        for (DraftEvent event : service.eventsNeedingReplan()) {</span>
+<span class="fc bfc" id="L601" title="All 2 branches covered.">            if (service.closuresAffecting(event.id()).contains(closure)) {</span>
+<span class="fc" id="L602">                affected.add(event.title());</span>
+            }
+<span class="fc" id="L604">        }</span>
+<span class="fc bfc" id="L605" title="All 2 branches covered.">        if (affected.isEmpty()) {</span>
+<span class="fc" id="L606">            out.println(&quot;  No scheduled event is affected.&quot;);</span>
+        } else {
+            // the events keep their room and replies until someone moves or cancels them
+<span class="fc" id="L609">            out.println(&quot;  Flagged NEEDS_REPLAN: &quot; + names(affected) + &quot;. Reservations and responses were kept.&quot;);</span>
+        }
+<span class="fc" id="L611">    }</span>
+
+    private void removeClosure() throws IOException {
+        // show the list first so the user can see the numbers
+<span class="fc" id="L615">        printClosures();</span>
+<span class="fc" id="L616">        RoomClosure closure = at(service.closures(), integer(&quot;Closure number&quot;), &quot;closure&quot;);</span>
+<span class="fc" id="L617">        service.removeClosure(closure.id());</span>
+        // removing the closure also clears any flag it caused
+<span class="fc" id="L619">        changed(&quot;Removed the closure of &quot; + roomName(closure.roomId()) + &quot; on &quot; + closure.date() + &quot; &quot;</span>
+<span class="fc" id="L620">                + closure.start() + &quot;-&quot; + closure.end() + &quot;.&quot;);</span>
+<span class="fc" id="L621">    }</span>
+
+    private void printAffectedEvents() {
+        // the service works out which scheduled events sit in a closed room
+<span class="fc" id="L625">        List&lt;DraftEvent&gt; affected = service.eventsNeedingReplan();</span>
+<span class="fc" id="L626">        section(&quot;EVENTS NEEDING REPLAN&quot;);</span>
+<span class="fc bfc" id="L627" title="All 2 branches covered.">        if (affected.isEmpty()) {</span>
+<span class="fc" id="L628">            out.println(&quot;No scheduled event overlaps a closure.&quot;);</span>
+        }
+<span class="fc bfc" id="L630" title="All 2 branches covered.">        for (int i = 0; i &lt; affected.size(); i++) {</span>
+<span class="fc" id="L631">            DraftEvent event = affected.get(i);</span>
+            // every event here is scheduled and flagged, so say that on the first line
+<span class="fc" id="L633">            out.printf(&quot;    %d. %s | SCHEDULED | NEEDS_REPLAN%n&quot;, i + 1, event.title());</span>
+<span class="fc" id="L634">            out.printf(&quot;       %s %s-%s | %s%n&quot;, event.scheduledDate(), event.startTime(), event.endTime(),</span>
+<span class="fc" id="L635">                    roomName(event.roomId()));</span>
+            // then list each closure that gets in the way
+<span class="fc bfc" id="L637" title="All 2 branches covered.">            for (RoomClosure closure : service.closuresAffecting(event.id())) {</span>
+<span class="fc" id="L638">                out.printf(&quot;       Closed %s-%s%n&quot;, closure.start(), closure.end());</span>
+<span class="fc" id="L639">            }</span>
+<span class="fc" id="L640">            out.println();</span>
+        }
+<span class="fc" id="L642">    }</span>
+
+    private void reschedule() throws IOException {
+<span class="fc" id="L645">        DraftEvent event = selectEvent();</span>
+        // the service refuses drafts and cancelled events, since they have no plan to move
+<span class="fc" id="L647">        SuggestionResult result = service.replacementSuggestions(event.id());</span>
+<span class="fc" id="L648">        section(&quot;REPLACEMENT PLANS / &quot; + event.title());</span>
+        // show the plan the event has right now before listing other options
+<span class="fc" id="L650">        boolean flagged = service.needsReplan(event.id());</span>
+<span class="pc bpc" id="L651" title="1 of 2 branches missed.">        String flag = flagged ? &quot; | NEEDS_REPLAN&quot; : &quot;&quot;;</span>
+<span class="fc" id="L652">        out.printf(&quot;  Current plan: %s | %s %s-%s%s%n%n&quot;, roomName(event.roomId()), event.scheduledDate(),</span>
+<span class="fc" id="L653">                event.startTime(), event.endTime(), flag);</span>
+<span class="fc bfc" id="L654" title="All 2 branches covered.">        if (result.isEmpty()) {</span>
+            // explain why nothing was found, then say what happens to the event
+<span class="fc" id="L656">            out.println(&quot;  &quot; + result.noResultReport());</span>
+<span class="pc bpc" id="L657" title="1 of 2 branches missed.">            if (flagged) {</span>
+<span class="fc" id="L658">                out.println(&quot;  The event keeps its room and time and stays flagged NEEDS_REPLAN.&quot;);</span>
+            } else {
+<span class="nc" id="L660">                out.println(&quot;  The event keeps its room and time.&quot;);</span>
+            }
+            // with nowhere to move it, the only other choice is to cancel it
+<span class="fc" id="L663">            String answer = read(&quot;Cancel \&quot;&quot; + event.title() + &quot;\&quot; instead? (yes/no)&quot;).toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L664" title="1 of 4 branches missed.">            if (answer.equals(&quot;yes&quot;) || answer.equals(&quot;y&quot;)) {</span>
+                // same as the cancel option, so the room is freed and replies are kept
+<span class="fc" id="L666">                service.cancelEvent(event.id(), true);</span>
+<span class="fc" id="L667">                changed(&quot;Cancelled &quot; + event.title() + &quot;. Its room is free and its responses are kept.&quot;);</span>
+            } else {
+<span class="fc" id="L669">                out.println(&quot;\n  Nothing was changed.&quot;);</span>
+            }
+<span class="fc" id="L671">            return;</span>
+        }
+        // list the other options the same way normal suggestions are shown
+<span class="fc" id="L674">        List&lt;Suggestion&gt; suggestions = result.suggestions();</span>
+<span class="fc" id="L675">        printSuggestions(suggestions);</span>
+<span class="fc" id="L676">        String choice = read(&quot;Replacement number to preview (blank to keep the current plan)&quot;);</span>
+        // a blank answer keeps the event where it is
+<span class="fc bfc" id="L678" title="All 2 branches covered.">        if (choice.isEmpty()) {</span>
+<span class="fc" id="L679">            out.println(&quot;\n  Nothing was changed.&quot;);</span>
+<span class="fc" id="L680">            return;</span>
+        }
+        // turn the menu number into the chosen room and time
+<span class="fc" id="L683">        Suggestion chosen = at(suggestions, parseInteger(choice, &quot;Replacement number&quot;), &quot;replacement&quot;);</span>
+<span class="fc" id="L684">        var candidate = chosen.candidate();</span>
+        // the preview only reads the data, so nothing changes until the user confirms
+<span class="fc" id="L686">        ReplacementPreview preview = service.previewReplacement(event.id(), candidate.room().id(),</span>
+<span class="fc" id="L687">                candidate.date(), candidate.start());</span>
+<span class="fc" id="L688">        printPreview(preview);</span>
+<span class="fc" id="L689">        String answer = read(&quot;Confirm this replacement? (yes/no)&quot;).toLowerCase(Locale.ROOT);</span>
+        // anything other than yes backs out with no changes
+<span class="pc bpc" id="L691" title="1 of 4 branches missed.">        if (!answer.equals(&quot;yes&quot;) &amp;&amp; !answer.equals(&quot;y&quot;)) {</span>
+<span class="fc" id="L692">            out.println(&quot;\n  Preview cancelled. Nothing was changed.&quot;);</span>
+<span class="fc" id="L693">            return;</span>
+        }
+        // the service works the preview out again, so a plan that went stale is refused here
+<span class="fc" id="L696">        DraftEvent moved = service.confirmReplacement(preview);</span>
+        // a new date or time resets the replies, a room-only move keeps them
+<span class="fc bfc" id="L698" title="All 2 branches covered.">        String responses = preview.timeChanged() ? &quot;Every response was reset to PENDING.&quot;</span>
+<span class="fc" id="L699">                : &quot;The time did not change, so responses were kept.&quot;;</span>
+<span class="fc" id="L700">        changed(&quot;Rescheduled &quot; + moved.title() + &quot; to &quot; + preview.newRoom().name() + &quot; on &quot;</span>
+<span class="fc" id="L701">                + moved.scheduledDate() + &quot; &quot; + moved.startTime() + &quot;-&quot; + moved.endTime() + &quot;. &quot;</span>
+                + responses + &quot; The old plan is in the rescheduling history.&quot;);
+<span class="fc" id="L703">    }</span>
+
+    private void printPreview(ReplacementPreview preview) {
+<span class="fc" id="L706">        section(&quot;PREVIEW / &quot; + preview.title());</span>
+        // put the old and new plans one above the other so they are easy to compare
+<span class="fc" id="L708">        out.printf(&quot;  Current:  %s | %s %s-%s%n&quot;, preview.oldRoom().name(), preview.oldDate(), preview.oldStart(),</span>
+<span class="fc" id="L709">                preview.oldEnd());</span>
+<span class="fc" id="L710">        out.printf(&quot;  Proposed: %s | %s %s-%s%n%n&quot;, preview.newRoom().name(), preview.newDate(), preview.newStart(),</span>
+<span class="fc" id="L711">                preview.newEnd());</span>
+        // who can come to the new plan, and who can come now but could not after the move
+<span class="fc" id="L713">        List&lt;String&gt; canAttend = preview.eligible().stream().map(Student::name).toList();</span>
+<span class="fc" id="L714">        List&lt;String&gt; losing = preview.losingEligibility().stream().map(Student::name).toList();</span>
+<span class="fc" id="L715">        out.println(&quot;  Can attend the proposed plan: &quot; + names(canAttend));</span>
+<span class="fc" id="L716">        out.println(&quot;  Would lose eligibility: &quot; + names(losing));</span>
+        // explain what happens to the replies that were already recorded
+<span class="fc bfc" id="L718" title="All 2 branches covered.">        if (!preview.timeChanged()) {</span>
+<span class="fc" id="L719">            out.println(&quot;  Responses: kept, because only the room changes.&quot;);</span>
+<span class="pc bpc" id="L720" title="1 of 2 branches missed.">        } else if (preview.responsesToReset().isEmpty()) {</span>
+<span class="nc" id="L721">            out.println(&quot;  Responses: all PENDING already, so none change.&quot;);</span>
+        } else {
+            // list each reply that would go back to PENDING, with what it was before
+<span class="fc" id="L724">            List&lt;String&gt; resets = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L725" title="All 2 branches covered.">            for (var reset : preview.responsesToReset()) {</span>
+<span class="fc" id="L726">                resets.add(reset.student().name() + &quot; (&quot; + reset.response() + &quot;)&quot;);</span>
+<span class="fc" id="L727">            }</span>
+<span class="fc" id="L728">            out.println(&quot;  Responses reset to PENDING: &quot; + names(resets));</span>
+        }
+<span class="fc" id="L730">        out.println();</span>
+<span class="fc" id="L731">    }</span>
+
+    private void printHistory(DraftEvent event) {
+<span class="fc" id="L734">        List&lt;RescheduleRecord&gt; history = service.reschedulingHistory(event.id());</span>
+<span class="fc" id="L735">        section(&quot;RESCHEDULING HISTORY / &quot; + event.title());</span>
+        // drafts and events that never moved have no history yet
+<span class="fc bfc" id="L737" title="All 2 branches covered.">        if (history.isEmpty()) {</span>
+<span class="fc" id="L738">            out.println(&quot;  This event has not been rescheduled.&quot;);</span>
+        }
+<span class="fc bfc" id="L740" title="All 2 branches covered.">        for (int i = 0; i &lt; history.size(); i++) {</span>
+<span class="fc" id="L741">            RescheduleRecord entry = history.get(i);</span>
+            // show where the event was and where it went for each move
+<span class="fc" id="L743">            out.printf(&quot;  %d. Was: %s | %s %s-%s%n&quot;, i + 1, roomName(entry.oldRoomId()), entry.oldDate(),</span>
+<span class="fc" id="L744">                    entry.oldStart(), entry.oldEnd());</span>
+<span class="fc" id="L745">            out.printf(&quot;     Became: %s | %s %s-%s%n&quot;, roomName(entry.newRoomId()), entry.newDate(),</span>
+<span class="fc" id="L746">                    entry.newStart(), entry.newEnd());</span>
+            // list replies in invitee order so the same event always prints the same way
+<span class="fc" id="L748">            List&lt;String&gt; replies = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L749" title="All 2 branches covered.">            for (String id : event.inviteeIds()) {</span>
+<span class="pc bpc" id="L750" title="1 of 2 branches missed.">                if (entry.oldResponses().containsKey(id)) {</span>
+<span class="fc" id="L751">                    replies.add(service.student(id).name() + &quot; &quot; + entry.oldResponses().get(id));</span>
+                }
+<span class="fc" id="L753">            }</span>
+<span class="fc" id="L754">            out.println(&quot;     Responses before the move: &quot; + names(replies));</span>
+            // a time change reset the replies, a room-only move kept them
+<span class="fc bfc" id="L756" title="All 2 branches covered.">            if (entry.timeChanged()) {</span>
+<span class="fc" id="L757">                out.println(&quot;     Responses were reset to PENDING.&quot;);</span>
+            } else {
+<span class="fc" id="L759">                out.println(&quot;     Room-only change, responses were kept.&quot;);</span>
+            }
+<span class="fc" id="L761">            out.println();</span>
+        }
+<span class="fc" id="L763">    }</span>
+
+    private void respond() throws IOException {
+<span class="fc" id="L766">        DraftEvent event = selectEvent();</span>
+<span class="fc bfc" id="L767" title="All 2 branches covered.">        if (!event.isScheduled()) {</span>
+<span class="fc" id="L768">            throw new IllegalArgumentException(&quot;Responses can only be recorded for a scheduled event.&quot;);</span>
+        }
+<span class="fc bfc" id="L770" title="All 2 branches covered.">        for (int i = 0; i &lt; event.inviteeIds().size(); i++) {</span>
+<span class="fc" id="L771">            String id = event.inviteeIds().get(i);</span>
+<span class="fc" id="L772">            out.printf(&quot;    %d. %s | %s%n&quot;, i + 1, service.student(id).name(), event.responses().get(id));</span>
+        }
+        // turn the menu number back into a student id
+<span class="fc" id="L775">        String studentId = at(event.inviteeIds(), integer(&quot;Invitee number&quot;), &quot;invitee&quot;);</span>
+<span class="fc" id="L776">        String value = read(&quot;Response (ACCEPTED, DECLINED, PENDING)&quot;).toUpperCase(Locale.ROOT);</span>
+        AttendanceResponse response;
+        try {
+<span class="fc" id="L779">            response = AttendanceResponse.valueOf(value);</span>
+<span class="nc" id="L780">        } catch (IllegalArgumentException error) {</span>
+<span class="nc" id="L781">            throw new IllegalArgumentException(&quot;Response must be ACCEPTED, DECLINED or PENDING.&quot;);</span>
+<span class="fc" id="L782">        }</span>
+<span class="fc" id="L783">        service.recordResponse(event.id(), studentId, response);</span>
+<span class="fc" id="L784">        changed(&quot;Recorded &quot; + response + &quot; for &quot; + service.student(studentId).name() + &quot;.&quot;);</span>
+<span class="fc" id="L785">    }</span>
+
+    private void cancel() throws IOException {
+<span class="fc" id="L788">        DraftEvent event = selectEvent();</span>
+        // include the title so they can double check
+<span class="fc" id="L790">        String answer = read(&quot;Cancel \&quot;&quot; + event.title() + &quot;\&quot; and free its room? (yes/no)&quot;).toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L791" title="1 of 4 branches missed.">        if (!answer.equals(&quot;yes&quot;) &amp;&amp; !answer.equals(&quot;y&quot;)) {</span>
+<span class="fc" id="L792">            out.println(&quot;\n  Cancellation declined. Nothing was changed.&quot;);</span>
+<span class="fc" id="L793">            return;</span>
+        }
+<span class="fc" id="L795">        service.cancelEvent(event.id(), true);</span>
+<span class="fc" id="L796">        changed(&quot;Cancelled &quot; + event.title() + &quot;. Its room is free and its responses are kept.&quot;);</span>
+<span class="fc" id="L797">    }</span>
+
+    private void listEvents() throws IOException {
+<span class="fc" id="L800">        String statusText = read(&quot;Status (DRAFT, SCHEDULED, CANCELLED; blank for all)&quot;).toUpperCase(Locale.ROOT);</span>
+<span class="fc" id="L801">        EventStatus status = null; // a blank filter stays null so the service includes every match</span>
+<span class="fc bfc" id="L802" title="All 2 branches covered.">        if (!statusText.isEmpty()) {</span>
+            try {
+<span class="fc" id="L804">                status = EventStatus.valueOf(statusText);</span>
+<span class="fc" id="L805">            } catch (IllegalArgumentException error) {</span>
+<span class="fc" id="L806">                throw new IllegalArgumentException(&quot;Status must be DRAFT, SCHEDULED or CANCELLED.&quot;);</span>
+<span class="fc" id="L807">            }</span>
+        }
+<span class="fc" id="L809">        String dateText = read(&quot;Date (YYYY-MM-DD; blank for all)&quot;);</span>
+<span class="fc" id="L810">        LocalDate date = null;</span>
+<span class="fc bfc" id="L811" title="All 2 branches covered.">        if (!dateText.isEmpty()) {</span>
+            try {
+<span class="nc" id="L813">                date = LocalDate.parse(dateText);</span>
+<span class="fc" id="L814">            } catch (DateTimeParseException error) {</span>
+<span class="fc" id="L815">                throw new IllegalArgumentException(&quot;Use a valid date in YYYY-MM-DD format.&quot;);</span>
+<span class="nc" id="L816">            }</span>
+        }
+<span class="fc" id="L818">        printEventList(service.listEvents(status, date), &quot;EVENTS&quot;, &quot;No events match.&quot;);</span>
+<span class="fc" id="L819">    }</span>
+
+    private void exportRoster() throws IOException {
+<span class="fc" id="L822">        DraftEvent event = selectEvent();</span>
+<span class="fc" id="L823">        String csv = service.rosterCsv(event.id());</span>
+<span class="fc" id="L824">        String defaultPath = &quot;exports/&quot; + event.id() + &quot;.csv&quot;; // give each event its own default file</span>
+<span class="fc" id="L825">        String name = read(&quot;File path (blank for &quot; + defaultPath + &quot;)&quot;);</span>
+<span class="pc bpc" id="L826" title="1 of 2 branches missed.">        Path path = Path.of(name.isEmpty() ? defaultPath : name);</span>
+<span class="fc" id="L827">        Path written = CsvFiles.write(path, csv);</span>
+        // exporting just reads the event, so there's nothing extra to save
+<span class="fc" id="L829">        out.println(&quot;\n  Roster exported to &quot; + written);</span>
+<span class="fc" id="L830">    }</span>
+
+    private void undo() {
+<span class="fc" id="L833">        changed(&quot;Undid: &quot; + service.undo()); // only mark it changed if undo worked</span>
+<span class="fc" id="L834">    }</span>
+
+    private void redo() {
+<span class="fc" id="L837">        changed(&quot;Redid: &quot; + service.redo());</span>
+<span class="fc" id="L838">    }</span>
+
+    private String names(List&lt;String&gt; names) {
+<span class="fc bfc" id="L841" title="All 2 branches covered.">        return names.isEmpty() ? &quot;nobody&quot; : String.join(&quot;, &quot;, names);</span>
+    }
 
     private Set&lt;Feature&gt; features() throws IOException {
-<span class="fc" id="L391">        String value = read(&quot;Features (WHITEBOARD, PROJECTOR, ACCESSIBLE; blank for none)&quot;);</span>
-<span class="fc" id="L392">        Set&lt;Feature&gt; result = EnumSet.noneOf(Feature.class);</span>
+<span class="fc" id="L845">        String value = read(&quot;Features (WHITEBOARD, PROJECTOR, ACCESSIBLE; blank for none)&quot;);</span>
+<span class="fc" id="L846">        Set&lt;Feature&gt; result = EnumSet.noneOf(Feature.class);</span>
         // leaving this blank means there are no required room features
-<span class="fc bfc" id="L394" title="All 2 branches covered.">        if (!value.isEmpty()) {</span>
-<span class="fc bfc" id="L395" title="All 2 branches covered.">            for (String item : value.split(&quot;,&quot;, -1)) {</span>
+<span class="fc bfc" id="L848" title="All 2 branches covered.">        if (!value.isEmpty()) {</span>
+<span class="fc bfc" id="L849" title="All 2 branches covered.">            for (String item : value.split(&quot;,&quot;, -1)) {</span>
                 try {
                     // accept different letter cases and spaces around each feature
-<span class="fc" id="L398">                    result.add(Feature.valueOf(item.trim().toUpperCase(Locale.ROOT)));</span>
-<span class="fc" id="L399">                } catch (IllegalArgumentException error) {</span>
+<span class="fc" id="L852">                    result.add(Feature.valueOf(item.trim().toUpperCase(Locale.ROOT)));</span>
+<span class="fc" id="L853">                } catch (IllegalArgumentException error) {</span>
                     // show which entry failed instead of exposing the enum error
-<span class="fc" id="L401">                    throw new IllegalArgumentException(&quot;Unknown feature: &quot; + item.trim());</span>
-<span class="fc" id="L402">                }</span>
+<span class="fc" id="L855">                    throw new IllegalArgumentException(&quot;Unknown feature: &quot; + item.trim());</span>
+<span class="fc" id="L856">                }</span>
             }
         }
-<span class="fc" id="L405">        return result;</span>
+<span class="fc" id="L859">        return result;</span>
     }
 
     private String featureNames(Set&lt;Feature&gt; features) {
         // keep the display order stable, even if the set was built in another order
-<span class="fc bfc" id="L410" title="All 2 branches covered.">        return features.isEmpty() ? &quot;none&quot; : features.stream().sorted().map(Enum::name)</span>
-<span class="pc" id="L411">                .reduce((first, next) -&gt; first + &quot;, &quot; + next).orElse(&quot;none&quot;);</span>
+<span class="fc bfc" id="L864" title="All 2 branches covered.">        return features.isEmpty() ? &quot;none&quot; : features.stream().sorted().map(Enum::name)</span>
+<span class="pc" id="L865">                .reduce((first, next) -&gt; first + &quot;, &quot; + next).orElse(&quot;none&quot;);</span>
     }
 
     private LocalDate date(String prompt) throws IOException {
         try {
-<span class="fc" id="L416">            return LocalDate.parse(read(prompt));</span>
-<span class="fc" id="L417">        } catch (DateTimeParseException error) {</span>
+<span class="fc" id="L870">            return LocalDate.parse(read(prompt));</span>
+<span class="fc" id="L871">        } catch (DateTimeParseException error) {</span>
             // turn the parser's message into the format the menu expects
-<span class="fc" id="L419">            throw new IllegalArgumentException(&quot;Use a valid date in YYYY-MM-DD format.&quot;);</span>
+<span class="fc" id="L873">            throw new IllegalArgumentException(&quot;Use a valid date in YYYY-MM-DD format.&quot;);</span>
         }
     }
 
     private LocalTime time(String prompt) throws IOException {
         try {
-<span class="fc" id="L425">            return LocalTime.parse(read(prompt));</span>
-<span class="nc" id="L426">        } catch (DateTimeParseException error) {</span>
+<span class="fc" id="L879">            return LocalTime.parse(read(prompt));</span>
+<span class="nc" id="L880">        } catch (DateTimeParseException error) {</span>
             // actual time boundaries are checked when the interval is created
-<span class="nc" id="L428">            throw new IllegalArgumentException(&quot;Use a valid time in HH:MM format.&quot;);</span>
+<span class="nc" id="L882">            throw new IllegalArgumentException(&quot;Use a valid time in HH:MM format.&quot;);</span>
         }
     }
 
     private int integer(String prompt) throws IOException {
         // reuse the same number check for menu selections and planning fields
-<span class="fc" id="L434">        return parseInteger(read(prompt), prompt);</span>
+<span class="fc" id="L888">        return parseInteger(read(prompt), prompt);</span>
     }
 
     private int parseInteger(String value, String label) {
         try {
-<span class="fc" id="L439">            return Integer.parseInt(value);</span>
-<span class="fc" id="L440">        } catch (NumberFormatException error) {</span>
+<span class="fc" id="L893">            return Integer.parseInt(value);</span>
+<span class="fc" id="L894">        } catch (NumberFormatException error) {</span>
             // include the field name so the user knows which number was wrong
-<span class="fc" id="L442">            throw new IllegalArgumentException(label + &quot; must be a whole number.&quot;);</span>
+<span class="fc" id="L896">            throw new IllegalArgumentException(label + &quot; must be a whole number.&quot;);</span>
         }
     }
 
     private String read(String prompt) throws IOException {
-<span class="fc" id="L447">        out.print(&quot;  &quot; + prompt + &quot; &gt; &quot;);</span>
+<span class="fc" id="L901">        out.print(&quot;  &quot; + prompt + &quot; &gt; &quot;);</span>
         // print the prompt before waiting for input, even without a newline
-<span class="fc" id="L449">        out.flush();</span>
-<span class="fc" id="L450">        String line = input.readLine();</span>
+<span class="fc" id="L903">        out.flush();</span>
+<span class="fc" id="L904">        String line = input.readLine();</span>
         // eof is different from a blank answer and is handled by the main loop
-<span class="fc bfc" id="L452" title="All 2 branches covered.">        if (line == null) {</span>
-<span class="fc" id="L453">            throw new EOFException();</span>
+<span class="fc bfc" id="L906" title="All 2 branches covered.">        if (line == null) {</span>
+<span class="fc" id="L907">            throw new EOFException();</span>
         }
         // ignore accidental spaces around an answer
-<span class="fc" id="L456">        return line.trim();</span>
+<span class="fc" id="L910">        return line.trim();</span>
     }
 
     private void heading(String title) {
         // use one layout for the main menu and each submenu
-<span class="fc" id="L461">        out.println();</span>
-<span class="fc" id="L462">        border();</span>
-<span class="fc" id="L463">        int padding = Math.max(0, (BOX_WIDTH - title.length()) / 2);</span>
-<span class="fc" id="L464">        boxRow(&quot; &quot;.repeat(padding) + title);</span>
-<span class="fc" id="L465">        border();</span>
-<span class="fc" id="L466">    }</span>
+<span class="fc" id="L915">        out.println();</span>
+<span class="fc" id="L916">        border();</span>
+<span class="fc" id="L917">        int padding = Math.max(0, (BOX_WIDTH - title.length()) / 2);</span>
+<span class="fc" id="L918">        boxRow(&quot; &quot;.repeat(padding) + title);</span>
+<span class="fc" id="L919">        border();</span>
+<span class="fc" id="L920">    }</span>
 
     private void section(String title) {
-<span class="fc" id="L469">        heading(title);</span>
-<span class="fc" id="L470">        out.println();</span>
-<span class="fc" id="L471">    }</span>
+<span class="fc" id="L923">        heading(title);</span>
+<span class="fc" id="L924">        out.println();</span>
+<span class="fc" id="L925">    }</span>
 
     private void menuSection(String title) {
-<span class="fc" id="L474">        border();</span>
-<span class="fc" id="L475">        boxRow(title);</span>
-<span class="fc" id="L476">    }</span>
+<span class="fc" id="L928">        border();</span>
+<span class="fc" id="L929">        boxRow(title);</span>
+<span class="fc" id="L930">    }</span>
 
     private void border() {
-<span class="fc" id="L479">        out.println(&quot;  +&quot; + &quot;-&quot;.repeat(BOX_WIDTH + 2) + &quot;+&quot;);</span>
-<span class="fc" id="L480">    }</span>
+<span class="fc" id="L933">        out.println(&quot;  +&quot; + &quot;-&quot;.repeat(BOX_WIDTH + 2) + &quot;+&quot;);</span>
+<span class="fc" id="L934">    }</span>
 
     private void boxRow(String text) {
-        // Wrap long record headings instead of letting them break the right border.
-<span class="pc bpc" id="L484" title="1 of 2 branches missed.">        while (text.length() &gt; BOX_WIDTH) {</span>
-<span class="nc" id="L485">            int split = text.lastIndexOf(' ', BOX_WIDTH);</span>
-<span class="nc bnc" id="L486" title="All 2 branches missed.">            if (split &lt;= 0) {</span>
-<span class="nc" id="L487">                split = BOX_WIDTH;</span>
+        // wrap long record headings instead of letting them break the right border.
+<span class="pc bpc" id="L938" title="1 of 2 branches missed.">        while (text.length() &gt; BOX_WIDTH) {</span>
+<span class="nc" id="L939">            int split = text.lastIndexOf(' ', BOX_WIDTH);</span>
+<span class="nc bnc" id="L940" title="All 2 branches missed.">            if (split &lt;= 0) {</span>
+<span class="nc" id="L941">                split = BOX_WIDTH;</span>
             }
-<span class="nc" id="L489">            out.printf(&quot;  | %-&quot; + BOX_WIDTH + &quot;s |%n&quot;, text.substring(0, split));</span>
-<span class="nc" id="L490">            text = text.substring(split).stripLeading();</span>
-<span class="nc" id="L491">        }</span>
-<span class="fc" id="L492">        out.printf(&quot;  | %-&quot; + BOX_WIDTH + &quot;s |%n&quot;, text);</span>
-<span class="fc" id="L493">    }</span>
+<span class="nc" id="L943">            out.printf(&quot;  | %-&quot; + BOX_WIDTH + &quot;s |%n&quot;, text.substring(0, split));</span>
+<span class="nc" id="L944">            text = text.substring(split).stripLeading();</span>
+<span class="nc" id="L945">        }</span>
+<span class="fc" id="L946">        out.printf(&quot;  | %-&quot; + BOX_WIDTH + &quot;s |%n&quot;, text);</span>
+<span class="fc" id="L947">    }</span>
 
     private void option(String key, String label) {
-<span class="fc" id="L496">        boxRow(&quot;  [&quot; + key + &quot;] &quot; + label);</span>
-<span class="fc" id="L497">    }</span>
+<span class="fc" id="L950">        boxRow(&quot;  [&quot; + key + &quot;] &quot; + label);</span>
+<span class="fc" id="L951">    }</span>
 
     private void option(String key, String label, String description) {
-<span class="fc" id="L500">        boxRow(String.format(&quot;  [%s] %-18s %s&quot;, key, label, description));</span>
-<span class="fc" id="L501">    }</span>
+<span class="fc" id="L954">        boxRow(String.format(&quot;  [%s] %-18s %s&quot;, key, label, description));</span>
+<span class="fc" id="L955">    }</span>
 
     private void changed(String message) {
         // successful edits need a save, but viewing records does not
-<span class="fc" id="L505">        dirty = true;</span>
-<span class="fc" id="L506">        out.println(&quot;\n  &quot; + message);</span>
-<span class="fc" id="L507">    }</span>
+<span class="fc" id="L959">        dirty = true;</span>
+<span class="fc" id="L960">        out.println(&quot;\n  &quot; + message);</span>
+<span class="fc" id="L961">    }</span>
 
     private void save() throws IOException {
-<span class="fc" id="L510">        service.save();</span>
+<span class="fc" id="L964">        service.save();</span>
         // only clear this after saving works, so a failed save keeps the reminder
-<span class="fc" id="L512">        dirty = false;</span>
-<span class="fc" id="L513">        out.println(&quot;\n  Saved.&quot;);</span>
-<span class="fc" id="L514">    }</span>
+<span class="fc" id="L966">        dirty = false;</span>
+<span class="fc" id="L967">        out.println(&quot;\n  Saved.&quot;);</span>
+        // only the first save of a p2 file makes a backup, so tell the user where it went
+<span class="fc" id="L969">        service.lastBackup().ifPresent(backup -&gt;</span>
+<span class="fc" id="L970">                out.println(&quot;  The original P2 file was kept as &quot; + backup + &quot;.&quot;));</span>
+<span class="fc" id="L971">    }</span>
 
     private boolean exit() throws IOException {
         // there is nothing to ask about when the session has no unsaved changes
-<span class="fc bfc" id="L518" title="All 2 branches covered.">        if (!dirty) {</span>
-<span class="fc" id="L519">            return false;</span>
+<span class="fc bfc" id="L975" title="All 2 branches covered.">        if (!dirty) {</span>
+<span class="fc" id="L976">            return false;</span>
         }
         // true keeps the main loop running; false actually exits
-<span class="fc bfc" id="L522" title="All 3 branches covered.">        return switch (read(&quot;Save changes before exit? (yes/no/cancel)&quot;).toLowerCase(Locale.ROOT)) {</span>
+<span class="fc bfc" id="L979" title="All 3 branches covered.">        return switch (read(&quot;Save changes before exit? (yes/no/cancel)&quot;).toLowerCase(Locale.ROOT)) {</span>
             case &quot;yes&quot;, &quot;y&quot; -&gt; {
                 // if this fails, the main loop handles the error and stays open
-<span class="fc" id="L525">                save();</span>
-<span class="fc" id="L526">                yield false;</span>
+<span class="fc" id="L982">                save();</span>
+<span class="fc" id="L983">                yield false;</span>
             }
             case &quot;no&quot;, &quot;n&quot; -&gt; {
                 // discard the session changes only when the user chooses to
-<span class="fc" id="L530">                out.println(&quot;Closing without saving changes.&quot;);</span>
-<span class="fc" id="L531">                yield false;</span>
+<span class="fc" id="L987">                out.println(&quot;Closing without saving changes.&quot;);</span>
+<span class="fc" id="L988">                yield false;</span>
             }
             // cancel or an unrecognised answer returns to the main menu
-<span class="fc" id="L534">            default -&gt; true;</span>
+<span class="fc" id="L991">            default -&gt; true;</span>
         };
     }
 }

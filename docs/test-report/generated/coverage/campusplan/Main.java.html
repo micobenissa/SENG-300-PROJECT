@@ -48,38 +48,51 @@ public final class Main {
 <span class="nc" id="L48">        }</span>
 
         CampusPlanService service;
+        // remember if the file was saved by p1 or p2, so we can tell the user below
+        boolean earlierFormat;
         try {
             // stop here if the save is bad, instead of starting empty and risking the file
-<span class="nc" id="L53">            service = new CampusPlanService(new JsonStorage(data));</span>
-<span class="nc" id="L54">        } catch (IOException error) {</span>
+<span class="nc" id="L55">            JsonStorage storage = new JsonStorage(data);</span>
+<span class="nc" id="L56">            service = new CampusPlanService(storage);</span>
+            // the storage knows this after loading, because old files have no version number
+<span class="nc" id="L58">            earlierFormat = storage.usesEarlierFormat();</span>
+<span class="nc" id="L59">        } catch (IOException error) {</span>
             // leave the existing file alone so the user can check or recover it
-<span class="nc" id="L56">            System.err.println(&quot;Cannot load data: &quot; + error.getMessage());</span>
-<span class="nc" id="L57">            System.err.println(&quot;The existing data file was not overwritten.&quot;);</span>
-<span class="nc" id="L58">            return 1;</span>
-<span class="nc" id="L59">        }</span>
+<span class="nc" id="L61">            System.err.println(&quot;Cannot load data: &quot; + error.getMessage());</span>
+<span class="nc" id="L62">            System.err.println(&quot;The existing data file was not overwritten.&quot;);</span>
+<span class="nc" id="L63">            return 1;</span>
+<span class="nc" id="L64">        }</span>
 
         // use utf-8 for names and show the full paths so the chosen files are clear
-<span class="nc" id="L62">        var output = new PrintWriter(System.out, true, StandardCharsets.UTF_8);</span>
-<span class="nc" id="L63">        output.println(&quot;Data file: &quot; + data.toAbsolutePath().normalize());</span>
-<span class="nc" id="L64">        output.println(&quot;Sample file: &quot; + seed.toAbsolutePath().normalize());</span>
+<span class="nc" id="L67">        var output = new PrintWriter(System.out, true, StandardCharsets.UTF_8);</span>
+<span class="nc" id="L68">        output.println(&quot;Data file: &quot; + data.toAbsolutePath().normalize());</span>
+<span class="nc" id="L69">        output.println(&quot;Sample file: &quot; + seed.toAbsolutePath().normalize());</span>
+<span class="nc bnc" id="L70" title="All 2 branches missed.">        if (earlierFormat) {</span>
+            // nothing is rewritten until the user saves, and the original is copied first
+<span class="nc" id="L72">            output.println(&quot;This data file is in the P1/P2 format. &quot;</span>
+                    + &quot;It was loaded with no closures or rescheduling history.&quot;);
+            // say where the copy of the old file will go
+<span class="nc" id="L75">            String backupName = data.getFileName() + JsonStorage.BACKUP_SUFFIX;</span>
+<span class="nc" id="L76">            output.println(&quot;The first save keeps the original beside it as &quot; + backupName + &quot;.&quot;);</span>
+        }
         try {
             // pass the sample storage in, but let the menu decide when to load it
-<span class="nc" id="L67">            new ConsoleApp(service, new JsonStorage(seed),</span>
-<span class="nc" id="L68">                    new InputStreamReader(System.in, StandardCharsets.UTF_8), output).run();</span>
-<span class="nc" id="L69">            return 0;</span>
-<span class="nc" id="L70">        } catch (IOException error) {</span>
+<span class="nc" id="L80">            new ConsoleApp(service, new JsonStorage(seed),</span>
+<span class="nc" id="L81">                    new InputStreamReader(System.in, StandardCharsets.UTF_8), output).run();</span>
+<span class="nc" id="L82">            return 0;</span>
+<span class="nc" id="L83">        } catch (IOException error) {</span>
             // a failure that the menu cannot recover from should return an error code
-<span class="nc" id="L72">            System.err.println(&quot;CampusPlan could not finish: &quot; + error.getMessage());</span>
-<span class="nc" id="L73">            return 1;</span>
+<span class="nc" id="L85">            System.err.println(&quot;CampusPlan could not finish: &quot; + error.getMessage());</span>
+<span class="nc" id="L86">            return 1;</span>
         }
     }
 
     private static String argument(String[] args, int index, String option) {
         // another option is not a file path, even if there is still an argument left
-<span class="nc bnc" id="L79" title="All 4 branches missed.">        if (index &gt;= args.length || args[index].startsWith(&quot;--&quot;)) {</span>
-<span class="nc" id="L80">            throw new IllegalArgumentException(option + &quot; needs a file path.&quot;);</span>
+<span class="nc bnc" id="L92" title="All 4 branches missed.">        if (index &gt;= args.length || args[index].startsWith(&quot;--&quot;)) {</span>
+<span class="nc" id="L93">            throw new IllegalArgumentException(option + &quot; needs a file path.&quot;);</span>
         }
-<span class="nc" id="L82">        return args[index];</span>
+<span class="nc" id="L95">        return args[index];</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

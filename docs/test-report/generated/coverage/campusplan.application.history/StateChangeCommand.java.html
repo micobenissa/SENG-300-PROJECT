@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StateChangeCommand.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">campusplan</a> &gt; <a href="index.source.html" class="el_package">campusplan.application.history</a> &gt; <span class="el_source">StateChangeCommand.java</span></div><h1>StateChangeCommand.java</h1><pre class="source lang-java linenums">package campusplan.application.history;
+
+import campusplan.domain.AppState;
+
+import java.util.Objects;
+
+/**
+ * A command whose effect is a complete, already validated replacement state.
+ *
+ * &lt;p&gt;Operations such as confirming a suggestion change several things at once (the event, its room and
+ * its responses). Keeping the states before and after makes undo and redo restore all of them together.
+ * Redo reuses the original result rather than running the operation again, so generated IDs do not change.
+ */
+public final class StateChangeCommand implements Command {
+    private final String description;
+    private final AppState after;
+    private AppState before;
+
+<span class="fc" id="L19">    public StateChangeCommand(String description, AppState after) {</span>
+<span class="fc" id="L20">        this.description = Objects.requireNonNull(description);</span>
+<span class="fc" id="L21">        this.after = Objects.requireNonNull(after);</span>
+<span class="fc" id="L22">    }</span>
+
+    @Override
+    public String description() {
+<span class="fc" id="L26">        return description;</span>
+    }
+
+    @Override
+    public AppState execute(AppState current) {
+<span class="fc" id="L31">        before = Objects.requireNonNull(current);</span>
+<span class="fc" id="L32">        return after;</span>
+    }
+
+    @Override
+    public AppState undo() {
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        if (before == null) {</span>
+<span class="fc" id="L38">            throw new IllegalStateException(&quot;Command was never executed.&quot;);</span>
+        }
+<span class="fc" id="L40">        return before;</span>
+    }
+
+    @Override
+    public AppState redo() {
+<span class="fc" id="L45">        return after;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
