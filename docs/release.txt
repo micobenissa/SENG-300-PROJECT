@@ -1,6 +1,9 @@
+ext
+Release
+ · TXT
 CampusPlan release record
 =========================
-
+ 
 P1 release
 ----------
 Repository URL:  https://github.com/micobenissa/SENG-300-PROJECT
@@ -9,23 +12,23 @@ Commit hash:     1ced4091d9c6e4fbd5b65c2303370697d69fc81a (commit the p1 tag poi
 Tested commit:   b161358302bf3a1630749cf1bd0faf09da387c4b (source the reports were generated from)
 Java version:    Eclipse Temurin OpenJDK 21.0.12.1+1, 64-bit
 Test date:       2026-10-26 (America/Toronto)
-
+ 
 Branch:          main
 Maven:           Wrapper 3.3.4, Maven 3.9.11
 Test machine:    Windows 11 Home 10.0.26200
 Build command:   .\mvnw.cmd clean verify
 Result:          88 tests passed, 0 failures, 0 errors, 0 skipped
-
+ 
 Delivered in P1:
   Student create/edit/view/search, room filtering, availability entry and
   merging, draft create/edit/view, and JSON save/reload. Invalid input leaves
   the existing records unchanged. Missing storage starts empty; corrupt files
   and failed saves show an error and keep the previous file.
-
+ 
   Sample files: 12 students, 6 rooms and 3 drafts. The main seed has 7 dates
   of availability and a valid planning scenario. sample-data/no-result.json
   has no availability, giving a no-result scenario.
-
+ 
 Repository status:
   Code commits 40d35ac (JSON integer validation), e97cd6e (past dates) and
   ff2d5d6 (CLI improvements). Commit b161358 adds the updated attribution and
@@ -35,42 +38,86 @@ Repository status:
   archive commit. The submission leaves out target/, .git/, IDE caches,
   credentials and private individual submissions. The P1 demo is a separate
   p1_demo.mp4 of at most four minutes.
-
-
+ 
+ 
 P2 release
 ----------
-Fill this in after tagging p2. The test report and generated reports must come
-from the tagged build.
-
 Repository URL:  https://github.com/micobenissa/SENG-300-PROJECT
-Tag:             p2 (to add)
-Commit hash:     (to add)
-Java version:    Eclipse Temurin OpenJDK 21.0.12.1+1, 64-bit (to confirm on the tagged run)
-Test date:       (to add)
-
+Tag:             none (no p2 tag was created)
+Commit hash:     27f30fd2659de2d49356bb22d690524fe3347675 (the only recorded P2 build)
+Java version:    Eclipse Temurin OpenJDK 21.0.12.1+1, 64-bit
+Test date:       2026-11-29 (America/Edmonton, -07:00)
+ 
 Branch:          main
 Maven:           Wrapper 3.3.4, Maven 3.9.11
-Test machine:    Windows 11 (10.0, amd64), locale en_CA, UTF-8 (to confirm on the tagged run)
+Test machine:    Windows 11 (10.0, amd64), locale en_CA, UTF-8
 Build command:   .\mvnw.cmd clean verify
-Result:          (to add: tests passed, failures, errors, skipped; expected 214 tests)
-NFR-03 timings:  (to add: the ten run times printed by SuggestionPerformanceTest)
-
-Integration run (not the release): 2026-11-29 on main at
-  27f30fd2659de2d49356bb22d690524fe3347675, before tagging. 194 tests passed,
-  0 failures, 0 errors, 0 skipped; NFR-03 slowest run 303 ms. RoomTest still
-  had its single P1 case because #25 had not merged. Replace the fields above
-  with the tagged run.
-
+Result:          194 tests passed, 0 failures, 0 errors, 0 skipped
+NFR-03 timings:  slowest of 10 runs 303 ms (limit 2,000 ms)
+ 
+Notes: this run was made before #25 merged, so RoomTest still had its single
+  P1 case; the full P2 suite would have been 214 tests. No p2 tag was created
+  and the suite was not rerun for P2. All the P2 code and tests, including the
+  expanded RoomTest, are part of the p3 release below (299 tests).
+ 
 Delivered in P2:
   Suggestions with ranking and explanations (FR-04), booking and cancellation
   (FR-05), attendance responses (FR-06), event listing and roster export
   (FR-07) and undo/redo (FR-08), all through the CLI. A P2 save is kept at
   sample-data/p2-sample.json for P3 migration tests. See docs/changelog.md for
   details and docs/pattern_catalogue.md for the two patterns.
-
+ 
 Response to P1 feedback:
   The release record and traceability matrix now use the file names and
   formats in the brief (docs/release.txt and docs/traceability.csv).
   AvailabilityTest and RoomTest now have separate tests for bad ranges, the
   30-minute mark, opening-hours and capacity boundaries, and overlapping,
   adjacent and separate intervals and room bookings.
+ 
+P3 release
+----------
+Repository URL:  https://github.com/micobenissa/SENG-300-PROJECT
+Tag:             p3
+Commit hash:     1934de98a86421004fb7de1b38c19da94f88e05a (the tested commit; p3 points to it)
+Java version:    Eclipse Temurin OpenJDK 21.0.12.1+1, 64-bit
+Test date:       2026-12-09 (America/Edmonton, -06:00)
+ 
+Branch:          main
+Maven:           Wrapper 3.3.4, Maven 3.9.11
+Test machine:    Windows 11 (10.0, amd64), locale en_CA, UTF-8
+Build command:   .\mvnw.cmd clean verify
+Result:          299 tests passed, 0 failures, 0 errors, 0 skipped (27 test classes)
+NFR-03 timings:  slowest of 10 runs 55 ms (limit 2,000 ms). The test prints
+                 only the slowest run, so the individual times were not
+                 recorded.
+ 
+The reports in docs/test-report/generated/ are from this run. The commit that
+adds them and the updated documents comes after the p3 tag and changes no code.
+An earlier development run on 2026-12-04 (Linux, OpenJDK 21.0.13) also passed
+all 299 tests, with an NFR-03 slowest run of 58 ms.
+ 
+Delivered in P3:
+  CR-01: room closures (add, list, remove; duplicates rejected; overlapping
+  closures act as their union), a derived NEEDS_REPLAN flag on scheduled
+  events in a closed room, closed rooms blocked for new bookings and new
+  acceptances, a versioned save format (version 3), loading of unedited P1
+  and P2 files, and a backup of the original before the first migrated save.
+ 
+  CR-02: replacement plans for a scheduled event, a preview of the old and
+  new plan with eligibility and response resets, confirmation with
+  revalidation, responses reset on a changed time and kept on a room-only
+  change, a read-only rescheduling history, and undo/redo of the whole move.
+ 
+  FR-11: the integrated CLI (Scheduling options 7, 8 and 9), the user guide
+  in README.md, clear error messages and documented limitations.
+ 
+  Sample files: sample-data/p2-sample.json is unchanged and is used for the
+  migration tests. sample-data/p3-sample.json is a version 3 save with four
+  closures, one moved event and its history.
+ 
+Submission checklist for p3.zip (section 12 of the brief):
+  Source tree, pom.xml and the Maven Wrapper, README.md, attribution.md,
+  sample-data/, and docs/ with requirements, design, plan, pattern catalogue,
+  changelog, change-impact analysis, traceability.csv, test-report/ and this
+  file. Leave out target/, .git/, data/, exports/, IDE files and private
+  individual submissions. The P3 demo video is separate.

@@ -1,5 +1,48 @@
 # CampusPlan changelog
 
+## P3 (change, harden and deliver)
+
+### Delivered features
+
+Issue numbers below are the P3 checklist items. Replace each with its GitHub issue link once the issues are created.
+
+| Requirement | What changed | Main files | Issue |
+| --- | --- | --- | --- |
+| FR-09 / CR-01 | Room closures with the availability interval rules. Exact duplicates rejected, overlapping closures kept and treated as their union, closures can be removed. | `domain/RoomClosure.java`, `domain/AppState.java`, `CampusPlanService.java` | P3-1, P3-2, P3-6 |
+| FR-09 / CR-01 | Scheduled events that overlap a closure are listed with a derived NEEDS_REPLAN flag. They stay SCHEDULED and keep their room, responses and commitments. The flag clears when the last overlapping closure is removed, or the event is moved or cancelled. | `domain/AppState.java`, `CampusPlanService.java`, `cli/ConsoleApp.java` | P3-2, P3-6, P3-7 |
+| FR-09 / CR-01 | A closed room is not suggested and cannot be booked. New ACCEPTED responses are rejected for a flagged event. | `application/scheduling/RoomOpenRule.java`, `SuggestionEngine.java`, `CampusPlanService.java` | P3-4, P3-6 |
+| FR-09 / CR-01 | Save files carry `"version": 3`. Unedited P1 and P2 files load with all IDs and responses and empty closures and history. The original is copied to `<file>.p2-backup` before the first save in the new format. Migration and backup failures leave the original in place. | `persistence/JsonStorage.java`, `persistence/Storage.java`, `Main.java` | P3-2, P3-3 |
+| FR-10 / CR-02 | Replacement plans for any scheduled event from its original constraints and date window, leaving out the current room and time and ignoring only its own reservation and acceptances. A no-result report when nothing qualifies. | `SuggestionEngine.java`, `CampusPlanService.java` | P3-4, P3-6 |
+| FR-10 / CR-02 | A preview with the old and proposed plan, who can attend, who loses eligibility and which responses reset. | `application/ReplacementPlanner.java`, `application/ReplacementPreview.java` | P3-5 |
+| FR-10 / CR-02 | Confirmation works the preview out again and rejects a stale one. A changed date or time resets every response to PENDING; a room-only change keeps them. The old plan and responses go into a read-only history. One undo restores plan, responses and history; redo reapplies them. | `CampusPlanService.java`, `domain/DraftEvent.java`, `domain/RescheduleRecord.java` | P3-2, P3-6 |
+| FR-11 | Scheduling menu options 7 (Room closures), 8 (Reschedule an event) and 9 (Rescheduling history). NEEDS_REPLAN on the main menu, event lists and details. Migration and backup messages. | `cli/ConsoleApp.java`, `Main.java` | P3-7 |
+| Data | `sample-data/p3-sample.json`: a P3 save with four closures, one moved event with its history, and that event flagged again. `p2-sample.json` is unchanged. | `sample-data/p3-sample.json` | P3-3 |
+| Tests | 85 new tests for P3, plus the 20 extra `RoomTest` cases from the P1 feedback that were still missing on `main`. 299 in total. | `src/test/java/...` | P3-1 to P3-7 |
+
+### Resolved defects and carried-over items
+
+| Item | Fix | Regression test |
+| --- | --- | --- |
+| The expanded `RoomTest` (21 cases, issue [#25](https://github.com/micobenissa/SENG-300-PROJECT/issues/25)) never reached `main`, so the P2 total was 194 instead of 214. | Added with P3-1. | `RoomTest` |
+| The P2 `p2` tag was not pushed. | Tag the last P2 merge (`32018fb`) before merging P3 work. See the checklist. | n/a |
+
+Add each defect found during P3 integration here, with its issue and the test that covers it.
+
+### Design changes
+
+- **Storage is versioned.** `JsonStorage` now reads a tree, checks `version`, migrates earlier files in memory and backs up before the first migrated save. This revises [ADR 002](design.md#p3-revision-for-cr-01). In P2 this file was listed under "Not changed".
+- **The state has two more collections.** `closures` and `reschedulingHistory`. The four-list `AppState` constructor is kept so P1 and P2 code and tests still compile.
+- **NEEDS_REPLAN is derived.** It is never stored and is not an `EventStatus`. See [ADR 004](design.md#adr-004-derive-needs_replan-and-keep-rescheduling-history-in-the-state).
+- **A fifth scheduling rule.** `RoomOpenRule` joins the room rules. The engine also gained `suggestReplacements`.
+- **A scheduled event can move.** `DraftEvent.movedTo` replaces the P2 rule that the room and time were fixed once scheduled. The planning fields are still fixed.
+- **Stale previews.** Confirmation compares the given preview with a fresh one instead of keeping a version counter, the same approach as stale suggestions in P2.
+- **Behaviour that changed.** `suggestions` and `confirmSuggestion` reject closed rooms. `recordResponse` rejects ACCEPTED for a flagged event. The main menu title is `CampusPlan | P3`.
+- **Documents.** Requirements (UC-07 to UC-09, AC-16 to AC-30), design (diagram, contracts, ADR 002 revision, ADR 003 review, ADR 004), pattern catalogue, plan, traceability, README user guide, test report, and the new [change-impact analysis](change_impact.md).
+
+### Not changed
+
+`Student`, `Room`, `Availability`, `Eligibility`, `PlanningContext`, the four P2 scheduling rules, `RosterCsv`, `CsvFiles`, `InMemoryStorage` and the three history classes.
+
 ## P2 (build and integrate)
 
 ### Delivered features
