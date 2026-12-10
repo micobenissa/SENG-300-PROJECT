@@ -48,9 +48,14 @@ public final class Main {
         }
 
         CampusPlanService service;
+        // remember if the file was saved by p1 or p2, so we can tell the user below
+        boolean earlierFormat;
         try {
             // stop here if the save is bad, instead of starting empty and risking the file
-            service = new CampusPlanService(new JsonStorage(data));
+            JsonStorage storage = new JsonStorage(data);
+            service = new CampusPlanService(storage);
+            // the storage knows this after loading, because old files have no version number
+            earlierFormat = storage.usesEarlierFormat();
         } catch (IOException error) {
             // leave the existing file alone so the user can check or recover it
             System.err.println("Cannot load data: " + error.getMessage());
@@ -62,6 +67,14 @@ public final class Main {
         var output = new PrintWriter(System.out, true, StandardCharsets.UTF_8);
         output.println("Data file: " + data.toAbsolutePath().normalize());
         output.println("Sample file: " + seed.toAbsolutePath().normalize());
+        if (earlierFormat) {
+            // nothing is rewritten until the user saves, and the original is copied first
+            output.println("This data file is in the P1/P2 format. "
+                    + "It was loaded with no closures or rescheduling history.");
+            // say where the copy of the old file will go
+            String backupName = data.getFileName() + JsonStorage.BACKUP_SUFFIX;
+            output.println("The first save keeps the original beside it as " + backupName + ".");
+        }
         try {
             // pass the sample storage in, but let the menu decide when to load it
             new ConsoleApp(service, new JsonStorage(seed),

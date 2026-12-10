@@ -174,7 +174,7 @@ class SchedulingConsoleTest {
         assertTrue(out.contains("Nothing to undo"));
         assertTrue(out.contains("Error: Nothing to undo."));
         assertTrue(out.contains("Error: Nothing to redo."));
-        assertTrue(out.contains("CampusPlan | P2"));
+        assertTrue(out.contains("CampusPlan | P3"));
     }
 
     @Test
